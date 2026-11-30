@@ -28,10 +28,11 @@ variables:
   # 构建期出网代理。buildx 不会把客户端环境变量自动注入 RUN 步骤（实测按
   # --build-arg 传入才会出现在容器的 $HTTP_PROXY 里），所以每个 buildx build
   # 都要带上这个参数串；脚本里按空格展开，不要加引号。
-  # 代理指向 docker 网桥网关（本机 docker0 = 172.30.0.1）：构建容器跑在桥接
-  # 网络里时，127.0.0.1 是容器自己，必须走网关才能访问宿主机的 mihomo。
-  # 宿主机换了 docker 网段（daemon.json 的 default-address-pools）时这里要同步改。
-  BUILD_PROXY_ARGS: "--build-arg HTTP_PROXY=http://172.30.0.1:7890 --build-arg HTTPS_PROXY=http://172.30.0.1:7890 --build-arg http_proxy=http://172.30.0.1:7890 --build-arg https_proxy=http://172.30.0.1:7890 --build-arg NO_PROXY=localhost,127.0.0.1 --build-arg no_proxy=localhost,127.0.0.1"
+  # 代理指向宿主机的局域网地址 192.168.8.158（mihomo 需开启 Allow LAN 并监听
+  # 7890）：构建容器在桥接网络里，127.0.0.1 是容器自己，必须走宿主机地址。
+  # ACR 的 blob 实际在 aliregistry.oss-cn-hangzhou.aliyuncs.com（国内直连），
+  # NO_PROXY 加上 .aliyuncs.com，避免拉镜像时绕代理。
+  BUILD_PROXY_ARGS: "--build-arg HTTP_PROXY=http://192.168.8.158:7890 --build-arg HTTPS_PROXY=http://192.168.8.158:7890 --build-arg http_proxy=http://192.168.8.158:7890 --build-arg https_proxy=http://192.168.8.158:7890 --build-arg NO_PROXY=localhost,127.0.0.1,.aliyuncs.com --build-arg no_proxy=localhost,127.0.0.1,.aliyuncs.com"
 
 # ---------------------------------------------------------------------------
 # GitLab 侧只保留「需要时手动构建」的镜像：
@@ -104,20 +105,34 @@ before_script:
       fi
     fi
   # 初始化Buildx构建器
-  # buildkit 是独立容器，不继承 job 容器的代理变量；代理用 docker 网桥网关
-  # （172.30.0.1）指向宿主机上的 mihomo，桥接网络里同样可达。
+  # buildkit 是独立容器，不继承 job 容器的代理变量；代理用宿主机局域网地址
+  # 192.168.8.158（mihomo 监听 0.0.0.0:7890）指向宿主机上的 mihomo。
   # ACR/前端源走直连，其余出网走代理。
   # NO_PROXY 用 '"..."' 整体加引号是必须的：--driver-opt 按 CSV 解析，裸逗号会被拆成
   # 多个 Opt（报 expecting k=v），且引号必须包住整个字段，不能只包值。
+  #
+  # driver-opt 只在 buildkit 容器创建时生效，而 buildx_buildkit_builder0 会在
+  # 宿主机上跨 job 复用。代理地址改了以后旧容器仍用旧环境（现象：改完 CI 重新
+  # 跑，拉镜像还是 dial tcp 127.0.0.1:7890），所以先比对现有容器的 HTTP_PROXY，
+  # 不一致就删掉重建；一致则保留，本地构建缓存也不丢。
+  - |
+    if docker inspect buildx_buildkit_builder0 >/dev/null 2>&1; then
+      if ! docker inspect buildx_buildkit_builder0 \
+             --format '{{range .Config.Env}}{{println .}}{{end}}' \
+           | grep -Fxq "HTTP_PROXY=http://192.168.8.158:7890"; then
+        echo "buildkit 构建器代理配置已变化，删除旧容器重建"
+        docker rm -f buildx_buildkit_builder0 >/dev/null 2>&1 || true
+      fi
+    fi
   - >
     docker buildx create
     --name builder
     --driver docker-container
     --driver-opt network=host
     --driver-opt image=${REGISTRY}/${COMMON_NAMESPACE}/common:moby-buildkit-latest
-    --driver-opt env.HTTP_PROXY=http://172.30.0.1:7890
-    --driver-opt env.HTTPS_PROXY=http://172.30.0.1:7890
-    --driver-opt '"env.NO_PROXY=registry.cn-hangzhou.aliyuncs.com,docker.m.daocloud.io,quay.io,localhost,127.0.0.1"'
+    --driver-opt env.HTTP_PROXY=http://192.168.8.158:7890
+    --driver-opt env.HTTPS_PROXY=http://192.168.8.158:7890
+    --driver-opt '"env.NO_PROXY=registry.cn-hangzhou.aliyuncs.com,.aliyuncs.com,docker.m.daocloud.io,quay.io,localhost,127.0.0.1"'
     --use
   - docker buildx inspect builder --bootstrap
 
