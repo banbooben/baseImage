@@ -11,6 +11,11 @@
 #   code-server   http://127.0.0.1:8080   密码见 CODE_SERVER_PASSWORD
 #   SSH           ssh -p 2222 sam@127.0.0.1   密码见 SAM_PASSWORD
 #
+#   noVNC 键盘：宿主机若开着中文输入法（IBus/fcitx），按键会先被本机输入法截走，
+#                表现为“能粘贴、打字没反应”。先把本机输入法切到英文
+#                （GNOME: Super+Space）再输入；中文在远程桌面里按 Ctrl+Space
+#                调出自带的 fcitx5 拼音输入（默认是英文键盘）。
+#
 # 旧版镜像的已知问题（workspace 属主为 root、code-server 以 root 运行、
 # RESOLUTION 不生效、应用 profile 目录属主是 1001、WPS 自带 libstdc++ 冲突）
 # 已在工作区修复，随重镜像消失。

@@ -20,6 +20,10 @@ variables:
   # 需在 GitLab / GitHub 配置同名变量（建议 Masked / Protected）：
   #   REGISTRY, NAMESPACE
   #   ALY_ARC_USERNAME, ALY_ARC_PASSWORD
+  # 克隆仓库走 SSH：docker executor 把 runner 宿主机的 /root/.ssh 挂进 job
+  # （config.toml 的 volumes），所以部署私钥必须放在宿主机 /root/.ssh/id_rsa，
+  # 公钥在 GitLab 项目里授权。宿主机重建/迁移后要重新放置密钥，否则 job 会
+  # 报 "Permission denied (publickey)"。
   GIT_CLONE_BASE: "ssh://git@git.sarmn.cn:30102/deployment"
   # 构建期出网代理。buildx 不会把客户端环境变量自动注入 RUN 步骤（实测按
   # --build-arg 传入才会出现在容器的 $HTTP_PROXY 里），所以每个 buildx build
@@ -128,6 +132,11 @@ before_script:
   - echo "克隆项目代码库"
   - export ROOT_PATH=$(pwd)
   - echo 'root path:' $ROOT_PATH
-  - git clone -b $CI_COMMIT_REF_NAME --depth=1 ${GIT_CLONE_BASE}/${project_repo_name}.git
-  - cd $ROOT_PATH/${project_repo_name}
+  # 私钥来自 runner 宿主机挂进 job 的 /root/.ssh（见 GIT_CLONE_BASE 的注释）。
+  # 新宿主机上 known_hosts 是空的，非交互环境下默认的 ask 策略会直接
+  # "Host key verification failed"，所以显式 accept-new：首次连接写入
+  # /root/.ssh/known_hosts（挂载可写，会落回宿主机），之后按已保存的 key 校验。
+  - export GIT_SSH_COMMAND="ssh -o StrictHostKeyChecking=accept-new"
+  - git clone --depth=1 --branch "${CI_COMMIT_REF_NAME}" "${GIT_CLONE_BASE}/${project_repo_name}.git"
+  - cd "$ROOT_PATH/${project_repo_name}"
   - echo 'project repo path:' $(pwd)

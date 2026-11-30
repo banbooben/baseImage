@@ -387,6 +387,10 @@ docker run -d \
   ```
 - **code-server**：运行期通过环境变量 `PASSWORD`（或 `HASHED_PASSWORD`）提供；
   未提供时 code-server 拒绝启动，不会生成默认密码。
+- **noVNC 键盘**：浏览器所在宿主机若开着中文输入法（IBus/fcitx），按键会先被本机
+  输入法截走，noVNC 收不到，表现为“粘贴正常、键盘没反应”。先把本机输入法切到英文
+  （GNOME: `Super+Space`）再输入；中文在远程桌面里按 `Ctrl+Space` 调出镜像自带的
+  fcitx5 拼音（默认是英文键盘，桌面内输入不受宿主机输入法影响）。
 - **Redis**：默认无 `requirepass`；`REDIS_PASSWORD` 生成的运行期配置在
   `/run/redis/redis.conf`（权限 600、属主 `sam`），不会改写镜像内的 `redis.conf`。
 
