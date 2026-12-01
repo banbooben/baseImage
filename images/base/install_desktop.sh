@@ -136,6 +136,86 @@ XSTARTUP_TAIL
 </body>
 </html>
 NOVNC_INDEX
+  # 直接粘贴补丁：在画布上按 Ctrl+V / Ctrl+Shift+V（macOS Cmd+V）时，先把浏览器
+  # 剪切板文本同步到远端，再补发粘贴快捷键，省掉手动打开 noVNC 剪贴板面板。
+  # noVNC 的 Keyboard 会对 keydown 调 preventDefault，浏览器就不派发 paste 事件；
+  # 这里在捕获阶段 stopImmediatePropagation（不 preventDefault），既拦住 noVNC
+  # 的按键处理，又保留浏览器默认粘贴，从而拿到无需剪贴板权限的 clipboardData。
+  # TigerVNC 会把显式发送的 Shift_L 重排到按键之后，所以需要 Shift 时直接发大写
+  # keysym V，让服务端自己补 Shift 级别。
+  cat > /deployment/software/noVNC/app/clipboard-paste.js << 'NOVNC_PASTE_JS'
+/*
+ * 直接粘贴补丁（构建时注入，见 images/base/install_desktop.sh）
+ *
+ * 在 noVNC 画布上按 Ctrl+V / Cmd+V（可带 Shift）时：
+ *   1. 捕获阶段拦住 noVNC 的按键处理，但不阻止默认行为；
+ *   2. 浏览器派发 paste，读出 clipboardData 文本；
+ *   3. 通过 RFB 把文本同步到远端（`clipboardPasteFrom`）；
+ *   4. 等远端 X 的 CLIPBOARD/PRIMARY 更新后，补发 Ctrl(+Shift)+V。
+ */
+import UI from "./ui.js";
+import KeyTable from "../core/input/keysym.js";
+
+const CLIPBOARD_SYNC_MS = 300;   // 等 vncconfig 设好 X 剪贴板
+const PASTE_EVENT_GRACE_MS = 80; // 剪贴板为空时浏览器可能不派发 paste
+
+let shiftPaste = false;
+let waitingPaste = false;
+
+function activeIsCanvas() {
+    const el = document.activeElement;
+    return !!el && el.tagName === "CANVAS";
+}
+
+function sendPasteKeys(shift) {
+    const rfb = UI.rfb;
+    if (!rfb || rfb.viewOnly) return;
+    const step = (fn, ms) => setTimeout(fn, ms);
+    rfb.sendKey(KeyTable.XK_Control_L, "ControlLeft", true);
+    step(() => {
+        // 大写的 V 让 TigerVNC 自己在按键前后补 Shift，避免修饰键重排
+        rfb.sendKey(shift ? KeyTable.XK_V : KeyTable.XK_v, "KeyV");
+        step(() => rfb.sendKey(KeyTable.XK_Control_L, "ControlLeft", false), 60);
+    }, 60);
+}
+
+document.addEventListener("keydown", (e) => {
+    if (!UI.rfb || UI.rfb.viewOnly) return;
+    if (!activeIsCanvas()) return;
+    if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+    if (e.code !== "KeyV") return;
+
+    shiftPaste = e.shiftKey;
+    waitingPaste = true;
+    // 不 preventDefault：保留浏览器默认粘贴，paste 事件会带上 clipboardData
+    e.stopImmediatePropagation();
+
+    // 剪贴板为空或浏览器没派发 paste 时，仍把快捷键发下去，
+    // 保证"远端内部复制、远端内部粘贴"照常工作
+    setTimeout(() => {
+        if (!waitingPaste) return;
+        waitingPaste = false;
+        sendPasteKeys(shiftPaste);
+    }, PASTE_EVENT_GRACE_MS);
+}, true);
+
+document.addEventListener("paste", (e) => {
+    if (!waitingPaste || !UI.rfb) return;
+    waitingPaste = false;
+    const text = e.clipboardData ? e.clipboardData.getData("text/plain") : "";
+    if (text) UI.rfb.clipboardPasteFrom(text);
+    // 等服务器把文本写进远端 X 的 CLIPBOARD/PRIMARY，再把快捷键发给应用
+    setTimeout(() => sendPasteKeys(shiftPaste), CLIPBOARD_SYNC_MS);
+}, true);
+NOVNC_PASTE_JS
+
+  # 注入到 vnc.html；noVNC 升级后结构变化时让构建失败，避免补丁静默失效
+  if ! grep -q 'app/clipboard-paste.js' /deployment/software/noVNC/vnc.html; then
+    sed -i 's#</body>#  <script type="module" src="app/clipboard-paste.js"></script>\n</body>#' \
+      /deployment/software/noVNC/vnc.html
+  fi
+  grep -q 'app/clipboard-paste.js' /deployment/software/noVNC/vnc.html \
+    || { echo "noVNC 直接粘贴补丁注入失败：vnc.html 结构可能已变化" >&2; return 1; }
   # 保证登录环境带上 DISPLAY；.vnc 必须属 sam（passwd 600，否则 VNC 起不来）
   su - sam -c 'env > /deployment/accounts/sam/.env'
   grep -q '^DISPLAY=' /deployment/accounts/sam/.env \
