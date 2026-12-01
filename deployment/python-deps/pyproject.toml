@@ -1,0 +1,54 @@
+# 更新锁文件（在 deployment/python-deps 目录下执行）：
+#   uv lock --default-index https://mirrors.aliyun.com/pypi/simple
+# 必须与 Dockerfile 的 PYPI_INDEX 用同一个源，否则锁定的最新版可能镜像还没同步，
+# 构建时会出现 "No solution found when resolving dependencies"。
+[project]
+name = "deployment-python-deps"
+version = "0.0.0"
+description = "desktop / server extension-pack 共用的 Python 第三方依赖（uv 管理）"
+# 与 deployment 镜像矩阵保持一致：目前只构建 Python 3.14
+requires-python = ">=3.14"
+dependencies = [
+    # ── 数据库 / 数据访问 ─────────────────────────────────────
+    "sqlalchemy",
+    "alembic",
+    "psycopg[binary]",      # PostgreSQL（psycopg3）
+    "asyncpg",              # PostgreSQL 异步
+    "pymysql",              # MySQL（纯 Python）
+    "aiomysql",             # MySQL 异步
+    "redis",                # Redis（含 asyncio）
+    "pymongo",              # MongoDB（4.9+ 自带 AsyncMongoClient）
+    "clickhouse-connect",   # ClickHouse
+    "duckdb",               # 嵌入式分析库（约 66MB，不需要可注释）
+
+    # ── 网络请求 / 远程 ──────────────────────────────────────
+    "requests",
+    "httpx[http2]",
+    "aiohttp",
+    "websockets",
+    "tenacity",             # 重试
+    "python-dotenv",        # .env 配置
+    "paramiko",             # SSH / SFTP
+
+    # ── 日志 ─────────────────────────────────────────────────
+    "loguru",
+
+    # ── 大模型 ───────────────────────────────────────────────
+    "openai",               # OpenAI 兼容接口（DeepSeek/Qwen/vLLM/Ollama）
+    "anthropic",            # Claude
+    "dashscope",            # 通义千问
+    "tiktoken",             # token 计数
+    "httpx-sse",            # SSE 流式解析
+
+    # ── 基础工具 ─────────────────────────────────────────────
+    "pydantic",
+    "pydantic-settings",
+    "orjson",
+    "tqdm",
+    "openpyxl",             # Excel
+    "pypdf",                # PDF 文本提取
+]
+
+[tool.uv]
+# 只是依赖清单，不是要构建/安装的 Python 包；uv export 时也不会把自己写进去
+package = false
