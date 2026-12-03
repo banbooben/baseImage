@@ -103,6 +103,38 @@
 | `${REGISTRY}/${NAMESPACE}/base:<os>-desktop-gnome` | GNOME 桌面变体（`ubuntu-desktop-minimal` + VNC + 中文字体，仅 Ubuntu；与 `-desktop` 并存，完整 GNOME 约多 500MB） |
 | `${REGISTRY}/${NAMESPACE}/base:<os>-desktop-rdp` | GNOME 50 Wayland 桌面 + gnome-remote-desktop 的 headless RDP（仅 `resolute`；端口 3389，无 VNC/noVNC，运行期需要 `/dev/fuse` 等权限，见 [RDP 桌面](#rdp-桌面baseos-desktop-rdp)） |
 
+#### 同步其它上游镜像（手动）
+
+`build-base-images.yml` 的 `sync-base-image` 只同步 base 层用到的 `ubuntu:noble` /
+`ubuntu:resolute`，且属于每周自动链。需要其它上游镜像时，手动触发
+`.github/workflows/sync-images.yml`（Actions → 同步上游镜像到阿里云 ACR → Run workflow）。
+
+`images` 输入用逗号（也支持空格或换行）分隔镜像，用 `docker buildx imagetools create`
+复制 manifest 与多架构索引（不下载镜像层）。GitHub 的输入框是单行的，直接写
+`ubuntu:noble, alpine:3.22` 即可：
+
+```text
+ubuntu:noble                                   # 源：docker.io/library/ubuntu:noble
+docker.io/library/ubuntu:24.04=ubuntu:noble    # 源=目标：<REGISTRY>/<NAMESPACE>/ubuntu:noble
+alpine:3.22=mirror/alpine:3.22                 # 目标相对 <REGISTRY>/<NAMESPACE>/ 解析
+busybox:1.36=registry.cn-hangzhou.aliyuncs.com/sarmn/busybox:stable   # 完整目标地址
+```
+
+- 不写目标时，目标是 `<REGISTRY>/<NAMESPACE>/<源仓库名>:<源 tag>`；
+- 目标不带 tag 时沿用源 tag；源用 digest 时必须显式给目标 tag；
+- `platforms` 输入可只保留部分架构（如 `linux/amd64,linux/arm64`；留空保留上游全部。
+  官方镜像的索引里常带 attestation 的 `unknown/unknown` 条目，只保留常见架构可去掉）；
+- `skip_existing` 跳过已存在的目标 tag，`dry_run` 只校验源镜像不推送；
+- `namespace` 输入可临时覆盖 Secrets 里的 `NAMESPACE`。
+
+脚本本体是 `ci/sync_images.sh`，本地也能用（需先 `docker login` 目标仓库）：
+
+```bash
+export REGISTRY=registry.cn-hangzhou.aliyuncs.com NAMESPACE=sarmn
+printf '%s\n' ubuntu:noble alpine:3.22 \
+  | ci/sync_images.sh --registry "$REGISTRY" --namespace "$NAMESPACE" -
+```
+
 ### 语言镜像
 
 > `base:<os>-runtime` 只含运行期依赖（无 gcc / make / -dev 头文件），语言镜像因此
