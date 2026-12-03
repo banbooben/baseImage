@@ -225,7 +225,7 @@ installBase(){
           wget curl git unzip passwd vim-tiny xz-utils
           openssh-client openssh-server p11-kit openssl
           libssl3 libsqlite3-0 libffi8 zlib1g libbz2-1.0
-          liblzma5 libreadline8t64 libncursesw6 libexpat1 tk8.6
+          liblzma5 libzstd1 libreadline8t64 libncursesw6 libexpat1 tk8.6
           libgdbm6t64 libgdbm-compat4t64 libdb5.3t64 libuuid1 libcrypt1 libstdc++6
           libpcre2-8-0"
   else
@@ -242,7 +242,7 @@ installBase(){
           libssl-dev libsqlite3-dev libffi-dev
           libgdbm-dev libgdbm-compat-dev libnss3-dev libdb5.3-dev
           zlib1g-dev libbz2-dev libreadline-dev libncurses5-dev
-          xz-utils libxml2-dev libxmlsec1-dev liblzma-dev libexpat1-dev"
+          xz-utils libxml2-dev libxmlsec1-dev liblzma-dev libzstd-dev libexpat1-dev"
   fi
   # shellcheck disable=SC2086
   pkg_install ${base_packages}

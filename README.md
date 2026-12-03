@@ -109,9 +109,12 @@
 > 比原先小约 0.5GB。需要在容器里从源码编译（`pip install` 无 wheel 的包等）时，
 > 请自行 `pkg_install build-essential ...` 或基于 `base:<os>` 构建。
 
-**Python**（编译阶段用 `base:<os>`，最终镜像用 `base:<os>-runtime`）
+**Python**（安装阶段用 `base:<os>`，最终镜像用 `base:<os>-runtime`）
 
-统一用 python.org 官方源码包构建 CPython（不再提供 Miniconda 镜像）。
+统一用 uv 管理的 python-build-standalone 预编译包安装 CPython，不再现场编译
+（也不再提供 Miniconda 镜像）。Python 自带的 OpenSSL/SQLite 随预编译包版本走，
+系统的 `libssl` 安全更新不会自动作用于它，需要重建镜像。旧的源码编译实现保留在
+`images/languages/python/install_python.source-build.sh`，仅作回退参考。
 
 | 镜像 | 说明 |
 |---|---|
@@ -309,6 +312,9 @@ docker buildx build --build-arg REGISTRY=$REGISTRY --build-arg NAMESPACE=$NAMESP
   -f images/languages/python/Dockerfile \
   -t $REGISTRY/$NAMESPACE/language:noble-python-3.14 .
 ```
+
+下载源受限时可加 `--build-arg PYTHON_INSTALL_MIRROR=<url>`（uv `--mirror` 格式，
+支持 `file://` 指向本地目录）。
 
 #### 发行版差异
 

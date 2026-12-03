@@ -69,6 +69,7 @@ _map_debian_to_rpm() {
     libreadline-dev)                                 echo "readline-devel" ;;
     libncurses5-dev|libncurses-dev|libncursesw5-dev) echo "ncurses-devel" ;;
     liblzma-dev)                                     echo "xz-devel" ;;
+    libzstd-dev)                                     echo "zstd-devel" ;;
     xz-utils)                                        echo "xz" ;;
     tk-dev)                                          echo "tk-devel" ;;
     libxml2-dev)                                     echo "libxml2-devel" ;;
@@ -107,6 +108,7 @@ _map_debian_to_rpm() {
     zlib1g)                                          echo "zlib" ;;
     libbz2-1.0)                                      echo "bzip2" ;;
     liblzma5)                                        echo "xz-libs" ;;
+    libzstd1)                                        echo "zstd" ;;
     libreadline8t64)                                 echo "readline" ;;
     libncursesw6)                                    echo "ncurses-libs" ;;
     tk8.6)                                           echo "tk" ;;

@@ -1,7 +1,7 @@
 name: 构建语言层镜像（Python / OpenJDK）
 
 # 语言类镜像（language:<os>-python-*）独立入口，仅手动触发。
-# 语言层统一用官方源码包（python.org tarball）构建的 CPython；
+# 语言层统一用 python-build-standalone 预编译包（uv 管理）安装的 CPython；
 # miniconda3 已移除。
 #
 # 前置条件：base:<os> 已存在（build-base-images.yml 产出）。

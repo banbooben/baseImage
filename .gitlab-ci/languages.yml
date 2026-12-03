@@ -2,7 +2,7 @@
 #
 # 语言层全量矩阵：Python 3.10~3.15（含 -ft free-threaded）+ OpenJDK 21/24/25。
 # 与 GitHub 侧 build-language-images.yml 保持同一份版本清单（字段含义一致）：
-# Python 走官方源码包（python.org tarball）构建 CPython，miniconda3 已移除。
+# Python 走 python-build-standalone 预编译包（uv 管理），miniconda3 已移除。
 # redis 中间件在 GitHub 侧构建（本地 runner 下载外网源码包不稳定）。
 #
 # 仅手动：job 级 needs: []，base 未跑也能直接构建（上游镜像从仓库拉）。
