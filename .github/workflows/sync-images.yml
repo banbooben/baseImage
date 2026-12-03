@@ -1,0 +1,119 @@
+name: 同步上游镜像到阿里云 ACR
+
+# 手动入口：把任意上游镜像（Docker Hub / quay.io / ghcr.io …）同步到阿里云 ACR。
+# 用 docker buildx imagetools create 直接复制 manifest 与多架构索引，不下载/重传
+# 镜像层，所以几秒到几十秒就能完成一个镜像。
+#
+# 与 build-base-images.yml 里 sync-base-image 的关系：那边只同步 base 层固定
+# 用到的 ubuntu:noble / ubuntu:resolute，属于每周自动链；本文件用来按需同步
+# 其它上游镜像（alpine、debian、busybox、上游中间件/工具镜像等），不进自动链。
+#
+# 目标镜像默认是 ${REGISTRY}/${NAMESPACE}/<源仓库名>:<源 tag>；
+# images 输入用逗号（或空格/换行）分隔，单个条目用 "源=目标" 自定义仓库名、
+# tag 或完整目标地址：
+#   ubuntu:noble                                  → docker.io/library/ubuntu:noble
+#   ubuntu:24.04=ubuntu:noble                     → 目标 <REGISTRY>/<NAMESPACE>/ubuntu:noble
+#   alpine:3.22=mirror/alpine:3.22                → 目标 <REGISTRY>/<NAMESPACE>/mirror/alpine:3.22
+#   busybox:1.36=registry.cn-hangzhou.aliyuncs.com/sarmn/busybox:stable
+#
+# 示例（也可直接粘多行）：
+#   ubuntu:noble, alpine:3.22, busybox:1.36=busybox:stable
+#
+# 前置条件：Secrets 里已配置 REGISTRY / NAMESPACE / ALY_ARC_USERNAME /
+# ALY_ARC_PASSWORD（与其它 workflow 共用）。
+
+on:
+  workflow_dispatch:
+    inputs:
+      images:
+        description: '逗号分隔的镜像列表；默认 <REGISTRY>/<NAMESPACE>/<源仓库名>:<源 tag>，可用 源=目标 自定义'
+        required: true
+        type: string
+        default: 'docker.io/library/ubuntu:noble, docker.io/library/ubuntu:resolute'
+      namespace:
+        description: '目标命名空间（留空 = Secrets 里的 NAMESPACE）'
+        required: false
+        type: string
+        default: ''
+      platforms:
+        description: '只保留的架构，如 linux/amd64,linux/arm64；留空 = 上游全部架构'
+        required: false
+        type: string
+        default: ''
+      skip_existing:
+        description: '目标 tag 已存在时跳过（不覆盖）'
+        required: false
+        type: boolean
+        default: false
+      dry_run:
+        description: '只解析并校验源镜像，不推送'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# 同一时间只跑一条同步，避免并发推同一个 tag
+concurrency:
+  group: sync-images
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ${{ secrets.REGISTRY }}
+  NAMESPACE: ${{ secrets.NAMESPACE }}
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+
+      - name: 设置 Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: 校验仓库变量
+        env:
+          TARGET_NAMESPACE: ${{ inputs.namespace || secrets.NAMESPACE }}
+          ALY_ARC_USERNAME: ${{ secrets.ALY_ARC_USERNAME }}
+          ALY_ARC_PASSWORD: ${{ secrets.ALY_ARC_PASSWORD }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ -z "${REGISTRY}" ]; then
+            echo "ERROR: 未配置 REGISTRY（Settings → Secrets and variables → Actions）" >&2
+            exit 1
+          fi
+          if [ -z "${TARGET_NAMESPACE}" ]; then
+            echo "ERROR: 未配置 NAMESPACE，也没有在本次执行里填写 namespace 输入" >&2
+            exit 1
+          fi
+          if [ "${DRY_RUN}" != "true" ] && \
+             { [ -z "${ALY_ARC_USERNAME}" ] || [ -z "${ALY_ARC_PASSWORD}" ]; }; then
+            echo "ERROR: 未配置 ALY_ARC_USERNAME / ALY_ARC_PASSWORD（Settings → Secrets and variables → Actions）" >&2
+            exit 1
+          fi
+
+      # dry-run 不推送，也就不碰目标仓库凭证
+      - name: 登录阿里云 ACR
+        if: ${{ !inputs.dry_run }}
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ secrets.ALY_ARC_USERNAME }}
+          password: ${{ secrets.ALY_ARC_PASSWORD }}
+
+      - name: 同步镜像
+        env:
+          IMAGES: ${{ inputs.images }}
+          TARGET_NAMESPACE: ${{ inputs.namespace || secrets.NAMESPACE }}
+          PLATFORMS: ${{ inputs.platforms }}
+          SKIP_EXISTING: ${{ inputs.skip_existing }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          args=(--registry "$REGISTRY" --namespace "$TARGET_NAMESPACE")
+          [ -n "$PLATFORMS" ] && args+=(--platform "$PLATFORMS")
+          [ "$SKIP_EXISTING" = "true" ] && args+=(--skip-existing)
+          [ "$DRY_RUN" = "true" ] && args+=(--dry-run)
+          printf '%s\n' "$IMAGES" | ci/sync_images.sh "${args[@]}" -
