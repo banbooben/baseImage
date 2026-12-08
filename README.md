@@ -358,7 +358,7 @@ docker buildx build --build-arg REGISTRY=$REGISTRY --build-arg NAMESPACE=$NAMESP
 | 中文 locale | `locales` + `locale-gen` | `glibc-all-langpacks`（无需生成） |
 | 中文字体 | `fonts-wqy-zenhei`、`fonts-wqy-microhei` | `wqy-zenhei-fonts`、`wqy-microhei-fonts` |
 | 中文输入法 | fcitx5（带 GTK/Qt immodule） | **fcitx 4.2.9 + XIM**（无 fcitx5 包；`GTK_IM_MODULE=xim`、`QT_IM_MODULE=xim`） |
-| 剪贴板同步 | `autocutsel` | `xfce4-clipman`（无 autocutsel，随 `xfce4-goodies`） |
+| 剪贴板同步 | `autocutsel` + noVNC 双向补丁 | `xfce4-clipman`（无 autocutsel，随 `xfce4-goodies`）+ noVNC 双向补丁 |
 | 浏览器 | chromium（`ppa:xtradeb/apps`） | **Google Chrome 官方 .rpm** |
 | sudo 组 | `sudo` | `wheel` |
 | 架构辅助 | `dpkg-architecture` / `dpkg-buildflags` | `uname -m` 映射 / `rpm --eval '%{optflags}'` |
@@ -428,7 +428,13 @@ docker run -d \
 - **noVNC 键盘**：浏览器所在宿主机若开着中文输入法（IBus/fcitx），按键会先被本机
   输入法截走，noVNC 收不到，表现为“粘贴正常、键盘没反应”。先把本机输入法切到英文
   （GNOME: `Super+Space`）再输入；中文在远程桌面里按 `Ctrl+Space` 调出镜像自带的
-  fcitx5 拼音（默认是英文键盘，桌面内输入不受宿主机输入法影响）。
+  fcitx5 拼音（默认是英文键盘，桌面内输入不受宿主机输入法影响）。如果本机连
+  `Ctrl+Space` 也吞掉，点 noVNC 右下角的 **中/英** 按钮，它直接通过 RFB 向远端发
+  `Ctrl+Space`。
+- **noVNC 剪贴板**：远端复制的内容会自动尝试写入本机剪贴板（HTTP 页面走
+  `execCommand("copy")`，HTTPS/localhost 走 Clipboard API）。浏览器因缺少用户手势
+  拒绝时，右下角会出现“写入本机剪贴板”按钮，点一下即可；noVNC 自带的剪贴板面板
+  始终保留最近一次文本作为兜底。本机复制则直接在画布上 `Ctrl+V` 粘贴到远端。
 - **Redis**：默认无 `requirepass`；`REDIS_PASSWORD` 生成的运行期配置在
   `/run/redis/redis.conf`（权限 600、属主 `sam`），不会改写镜像内的 `redis.conf`。
 

@@ -23,6 +23,9 @@ RUN set -eux; \
     command -v startxfce4; \
     command -v Xvnc; \
     command -v websockify; \
+    command -v fcitx5 || command -v fcitx; \
+    locale -a | grep -qi '^zh_CN\.utf8$'; \
+    fc-list :lang=zh | grep -q .; \
     echo 'source /deployment/scripts/common.sh' >> /etc/bash.bashrc
 
 ENTRYPOINT ["/init"]

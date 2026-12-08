@@ -209,13 +209,154 @@ document.addEventListener("paste", (e) => {
 }, true);
 NOVNC_PASTE_JS
 
+  # 内部 -> 外部剪贴板同步：noVNC 默认只把远端剪贴板写进它自己的面板，
+  # 用户在远端 Ctrl+C 后还得打开面板手动复制。这里监听 RFB 的 clipboard 事件，
+  # 直接尝试写入浏览器剪贴板；HTTP 页面没有 Clipboard API，退回隐藏 textarea +
+  # execCommand("copy")。浏览器因缺少用户手势拒绝时，右下角给出一个点击按钮
+  # （点击本身就是用户手势，可以成功写入）。
+  cat > /deployment/software/noVNC/app/clipboard-copy.js << 'NOVNC_COPY_JS'
+/*
+ * 远端 -> 本机剪贴板同步补丁（构建时注入，见 images/base/install_desktop.sh）
+ */
+import UI from "./ui.js";
+
+let lastText = "";
+let attachedRfb = null;
+
+function execCopy(text) {
+    const active = document.activeElement;
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.left = "-9999px";
+    ta.style.top = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    let ok = false;
+    try {
+        ok = document.execCommand("copy");
+    } catch (e) {
+        ok = false;
+    }
+    document.body.removeChild(ta);
+    // 恢复原来的焦点，避免抢走 noVNC 画布的键盘焦点
+    if (active && typeof active.focus === "function") {
+        try { active.focus({ preventScroll: true }); } catch (e) { active.focus(); }
+    }
+    return ok;
+}
+
+function showFallback(text) {
+    const old = document.getElementById("noVNC-copy-fallback");
+    if (old) old.remove();
+    const box = document.createElement("div");
+    box.id = "noVNC-copy-fallback";
+    Object.assign(box.style, {
+        position: "fixed", right: "16px", bottom: "64px", zIndex: "10000",
+        background: "rgba(30,30,30,.95)", color: "#eee",
+        padding: "10px 12px", borderRadius: "6px",
+        font: "13px system-ui, sans-serif",
+        boxShadow: "0 2px 10px rgba(0,0,0,.5)",
+    });
+    const label = document.createElement("span");
+    label.textContent = "远端剪贴板已更新：";
+    const btn = document.createElement("button");
+    btn.textContent = "写入本机剪贴板";
+    btn.style.cssText = "margin-left:8px;padding:3px 8px;cursor:pointer";
+    btn.addEventListener("click", () => {
+        if (execCopy(text)) box.remove();
+    });
+    box.append(label, btn);
+    document.body.appendChild(box);
+    setTimeout(() => box.remove(), 8000);
+}
+
+function copyToLocal(text) {
+    if (!text || text === lastText) return;
+    lastText = text;
+    // 页面不在前台时不要改本机剪贴板
+    if (!document.hasFocus()) return;
+
+    if (window.isSecureContext && navigator.clipboard &&
+        typeof navigator.clipboard.writeText === "function") {
+        navigator.clipboard.writeText(text).catch(() => {
+            if (!execCopy(text)) showFallback(text);
+        });
+    } else if (!execCopy(text)) {
+        showFallback(text);
+    }
+}
+
+function attach(rfb) {
+    if (!rfb || rfb === attachedRfb) return;
+    attachedRfb = rfb;
+    rfb.addEventListener("clipboard", (e) => {
+        if (e.detail && typeof e.detail.text === "string") {
+            copyToLocal(e.detail.text);
+        }
+    });
+}
+
+// UI.rfb 在点击连接后才创建；定时检查以兼容断开重连
+setInterval(() => attach(UI.rfb), 1000);
+attach(UI.rfb);
+NOVNC_COPY_JS
+
+  # 输入法切换按钮：客户端操作系统/浏览器可能把 Ctrl+Space 吞掉（Windows 输入法、
+  # macOS 输入源切换等），导致 noVNC 收不到触发键。给一个固定按钮，点击时通过
+  # RFB 发 Ctrl+Space，不依赖本机按键是否被拦截。
+  cat > /deployment/software/noVNC/app/ime-toggle.js << 'NOVNC_IME_JS'
+/*
+ * 远端输入法切换按钮（构建时注入，见 images/base/install_desktop.sh）
+ */
+import UI from "./ui.js";
+import KeyTable from "../core/input/keysym.js";
+
+function sendCtrlSpace() {
+    const rfb = UI.rfb;
+    if (!rfb || rfb.viewOnly) return;
+    rfb.sendKey(KeyTable.XK_Control_L, "ControlLeft", true);
+    setTimeout(() => {
+        rfb.sendKey(KeyTable.XK_space, "Space");
+        setTimeout(() => rfb.sendKey(KeyTable.XK_Control_L, "ControlLeft", false), 60);
+    }, 60);
+}
+
+function addButton() {
+    if (document.getElementById("noVNC-ime-toggle")) return;
+    const btn = document.createElement("button");
+    btn.id = "noVNC-ime-toggle";
+    btn.textContent = "中/英";
+    btn.title = "切换远端输入法（Ctrl+Space）";
+    btn.style.cssText = [
+        "position:fixed", "right:16px", "bottom:16px", "z-index:10000",
+        "padding:6px 10px", "border-radius:6px",
+        "border:1px solid #666", "background:rgba(30,30,30,.85)",
+        "color:#eee", "cursor:pointer", "font:13px system-ui,sans-serif",
+    ].join(";");
+    btn.addEventListener("click", (e) => {
+        e.preventDefault();
+        sendCtrlSpace();
+        btn.blur();
+        if (UI.rfb && typeof UI.rfb.focus === "function") UI.rfb.focus();
+    });
+    document.body.appendChild(btn);
+}
+
+addButton();
+NOVNC_IME_JS
+
   # 注入到 vnc.html；noVNC 升级后结构变化时让构建失败，避免补丁静默失效
-  if ! grep -q 'app/clipboard-paste.js' /deployment/software/noVNC/vnc.html; then
-    sed -i 's#</body>#  <script type="module" src="app/clipboard-paste.js"></script>\n</body>#' \
-      /deployment/software/noVNC/vnc.html
-  fi
-  grep -q 'app/clipboard-paste.js' /deployment/software/noVNC/vnc.html \
-    || { echo "noVNC 直接粘贴补丁注入失败：vnc.html 结构可能已变化" >&2; return 1; }
+  for patch in clipboard-paste clipboard-copy ime-toggle; do
+    if ! grep -q "app/${patch}.js" /deployment/software/noVNC/vnc.html; then
+      sed -i "s#</body>#  <script type=\"module\" src=\"app/${patch}.js\"></script>\n</body>#" \
+        /deployment/software/noVNC/vnc.html
+    fi
+    grep -q "app/${patch}.js" /deployment/software/noVNC/vnc.html \
+      || { echo "noVNC 补丁 ${patch}.js 注入失败：vnc.html 结构可能已变化" >&2; return 1; }
+  done
   # 保证登录环境带上 DISPLAY；.vnc 必须属 sam（passwd 600，否则 VNC 起不来）
   su - sam -c 'env > /deployment/accounts/sam/.env'
   grep -q '^DISPLAY=' /deployment/accounts/sam/.env \

@@ -27,6 +27,9 @@ RUN set -eux; \
     command -v grdctl; \
     command -v pipewire; \
     command -v rdp-primary-monitor; \
+    command -v ibus-daemon; \
+    locale -a | grep -qi '^zh_CN\.utf8$'; \
+    fc-list :lang=zh | grep -q .; \
     test -x /etc/s6-overlay/s6-rc.d/rdp/run; \
     echo 'source /deployment/scripts/common.sh' >> /etc/bash.bashrc
 
