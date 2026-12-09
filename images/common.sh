@@ -222,7 +222,17 @@ map_packages() {
 pkg_update() {
   detect_distro || return 1
   case "$DISTRO_FAMILY" in
-    debian) apt-get update ;;
+    debian)
+      # apt-get update 在部分源拉取失败时仍可能返回 0（只打 W: 警告），
+      # 这里把 Err:/E: 也当作失败，交给调用方重试或回退镜像源。
+      local out rc
+      out="$(apt-get update 2>&1)"
+      rc=$?
+      printf '%s\n' "$out"
+      [ "$rc" -eq 0 ] || return 1
+      printf '%s\n' "$out" | grep -qE '^(Err:|E:)' && return 1
+      return 0
+      ;;
     rpm)    dnf makecache -y ;;
   esac
 }
@@ -524,10 +534,20 @@ configure_rpm_mirrors() {
 beforeInstall(){
   detect_distro || return 1
 
+  local apt_sources="/etc/apt/sources.list.d/ubuntu.sources"
+  local apt_sources_backup=""
+
   echo "配置软件源 (${DISTRO_FAMILY})"
   case "$DISTRO_FAMILY" in
     debian)
-      sed -i "s#http://ports.ubuntu.com/#http://mirrors.aliyun.com/#g" /etc/apt/sources.list.d/ubuntu.sources
+      # Ubuntu arm64 的源是 ports.ubuntu.com；默认切到阿里云镜像。
+      # GitHub Actions（Azure）到阿里云偶发不可达，失败时回退官方 ports，
+      # 否则 arm64 腿会在 apt 阶段失败，最终只报后面的 visudo 缺失。
+      if [ -f "$apt_sources" ] && grep -q 'http://ports.ubuntu.com/' "$apt_sources"; then
+        apt_sources_backup="$(mktemp)"
+        cp -a "$apt_sources" "$apt_sources_backup"
+        sed -i 's#http://ports.ubuntu.com/#http://mirrors.aliyun.com/#g' "$apt_sources"
+      fi
       ;;
     rpm)
       configure_rpm_mirrors
@@ -541,7 +561,16 @@ beforeInstall(){
   echo "[global]
      index-url = https://mirrors.aliyun.com/pypi/simple/" > ~/.pip/pip.conf
 
-  pkg_update
+  if ! pkg_update; then
+    if [ -n "$apt_sources_backup" ]; then
+      echo "阿里云源更新失败，回退到官方 ports.ubuntu.com 重试" >&2
+      cp -a "$apt_sources_backup" "$apt_sources"
+      pkg_update || { rm -f "$apt_sources_backup"; return 1; }
+    else
+      return 1
+    fi
+  fi
+  [ -n "$apt_sources_backup" ] && rm -f "$apt_sources_backup"
 }
 
 # Shared HTTP GET for installer version-resolve helpers.
@@ -819,7 +848,7 @@ autoExecuteFunc(){
   # 获取参数数量
   local num_args=${#args[@]}
 
-  beforeInstall
+  beforeInstall || return 1
 
   # 遍历参数并逐个执行
   for ((i=0; i<num_args; i++)); do

@@ -139,6 +139,13 @@ initFolder(){
 }
 
 initSudoers(){
+  # sudo 包没装上时 /etc/sudoers.d 和 visudo 都不存在，直接给出可读原因，
+  # 不要等到 visudo: command not found 才失败。
+  command -v visudo >/dev/null 2>&1 || {
+    echo "visudo 不存在：sudo 包未安装成功（检查 apt 源/网络）" >&2
+    return 1
+  }
+
   # 保留发行版自带的默认 /etc/sudoers（含 %sudo / %wheel），再用 drop-in 引入自定义目录
   #
   # 下面这层 drop-in 只有在 /etc/sudoers 引了 /etc/sudoers.d 时才生效。
@@ -194,7 +201,7 @@ installBase(){
   detect_distro || return 1
   echo "install base"
   # 不要 force-confold：避免保留安装前误写的残缺 /etc/sudoers（会丢掉 %sudo）
-  pkg_install sudo
+  pkg_install sudo || return 1
 
   # 源管理工具按发行版区分：
   # - Debian 系用 lsb-release / gnupg 加第三方源
@@ -205,9 +212,9 @@ installBase(){
   # （实测约 60-70MB），而 base 自身没有 add-apt-repository 的需求——真正需要它的
   # install_chrome.sh / install_docker.sh 各自在构建期安装并在用完后清理。
   if [ "$DISTRO_FAMILY" = "debian" ]; then
-    pkg_install ca-certificates lsb-release gnupg dirmngr
+    pkg_install ca-certificates lsb-release gnupg dirmngr || return 1
   else
-    pkg_install ca-certificates gnupg2 dnf-plugins-core cpio p11-kit-trust
+    pkg_install ca-certificates gnupg2 dnf-plugins-core cpio p11-kit-trust || return 1
   fi
 
   # 安装档位（BASE_PROFILE）：
@@ -242,8 +249,8 @@ installBase(){
           xz-utils libxml2-dev libxmlsec1-dev liblzma-dev libzstd-dev libexpat1-dev"
   fi
   # shellcheck disable=SC2086
-  pkg_install ${base_packages}
-  curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin bash
+  pkg_install ${base_packages} || return 1
+  curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin bash || return 1
 
   # vim-tiny（Debian）/ vim-minimal（openEuler）都只装 vi，不提供 `vim` 命令名
   # （Debian 的 alternatives 在无 /usr/bin/vim 时不会自动建；openEuler 的
