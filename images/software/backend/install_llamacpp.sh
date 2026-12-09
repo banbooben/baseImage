@@ -242,10 +242,10 @@ Built from source (\`ggml-org/llama.cpp\` ${LLAMACPP_VERSION}) at \`${INSTALL_PA
 
 \`\`\`bash
 # 命令行交互
-llama-cli -m /deployment/data/models/model.gguf -p "Hello"
+llama-cli -m /deployment/workspace/models/model.gguf -p "Hello"
 
 # OpenAI 兼容服务（默认 8080，端点和参数见 --help）
-llama-server -m /deployment/data/models/model.gguf --host 0.0.0.0 --port 8081
+llama-server -m /deployment/workspace/models/model.gguf --host 0.0.0.0 --port 8081
 
 # 量化
 llama-quantize model-f16.gguf model-q4_k_m.gguf Q4_K_M
@@ -255,7 +255,7 @@ llama-quantize model-f16.gguf model-q4_k_m.gguf Q4_K_M
 bucket 取预构建资产嵌入二进制；构建网络拿不到时该步只告警，产出的镜像不带
 Web UI，OpenAI 兼容 API 不受影响。
 
-模型文件不要打进镜像：挂载 \`/deployment/data/models\` 或运行时下载。
+模型文件不要打进镜像：挂载 \`/deployment/workspace/models\` 或运行时下载。
 
 层布局是自包含的（RPATH 用 `$ORIGIN`，无构建期绝对路径），整棵树可 COPY 到
 其他镜像的任意路径使用；但必须整棵拷贝（`bin/` 里是入口与 14 个

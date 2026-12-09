@@ -136,9 +136,6 @@ initFolder(){
   mkdir -p /deployment/software
   mkdir -p /deployment/scripts
   mkdir -p /deployment/workspace
-  mkdir -p /deployment/configs
-  mkdir -p /deployment/logs
-  mkdir -p /deployment/data
 }
 
 initSudoers(){
@@ -302,13 +299,13 @@ addUser(){
 # 会把镜像里该目录的属主与权限原样复制到卷上——bake 成 sam，新卷开箱即可写；
 # 否则要等容器起来再手工 chown（实测重建一次就被刷回 root）。
 # 必须在 addUser 之后调用：sam 还没创建时 chown 会失败。
-# 只改目录本身（此刻都是空目录），不递归，避免以后 data 里放大文件时拖慢构建。
+# 只改目录本身（此刻都是空目录），不递归，避免以后 workspace 里放大文件时拖慢构建。
 initDeploymentOwnership(){
-  local d
-  for d in workspace data logs configs; do
-    [ -d "/deployment/${d}" ] || continue
-    as_root chown sam:sam "/deployment/${d}" || return 1
-  done
+  # workspace 是唯一保留的共享目录；应用自己的配置/数据放各自软件目录或 workspace，
+  # 不再在 /deployment 顶层建 configs/logs/data。
+  if [ -d /deployment/workspace ]; then
+    as_root chown sam:sam /deployment/workspace || return 1
+  fi
 }
 
 # PUID/PGID 全局对齐：cont-init.d 在**所有** s6-rc 服务启动之前执行一次。
@@ -363,10 +360,10 @@ fi
 # 只要配置了 PUID/PGID 就会执行到这里：把运行期可写目录对齐到 sam 的当前 uid/gid。
 # 不能只在「uid 变了」时做——workspace 是持久卷，可能保留着上一次部署的属主
 # （例如上一次以 PUID=1000 跑过，这次没设 PUID、sam 回到 bake 时的 1001），
-# 不 chown 就写不进去。data/logs/configs 是镜像层目录，同理兜底。
+# 不 chown 就写不进去。
 # 只改目录本身、不递归：volume 里可能有大量文件，全量 chown 太慢；
 # 目录归 sam 后新文件自然就是正确属主。
-for _d in /deployment/workspace /deployment/data /deployment/logs /deployment/configs; do
+for _d in /deployment/workspace; do
   [ -d "${_d}" ] && chown "${RUN_USER}:${RUN_USER}" "${_d}" 2>/dev/null || true
 done
 

@@ -70,11 +70,11 @@
 ├── scripts/                # 公共脚本（common.sh）
 ├── accounts/               # 用户/权限配置
 │   └── sudoers.d/
-├── workspace/              # 工作区
-├── configs/                # 配置文件
-├── logs/                   # 日志
-└── data/                   # 数据目录
+└── workspace/              # 工作区（应用自己的配置/日志/数据）
 ```
+
+> 旧的 `configs/`、`logs/`、`data/` 顶层目录已移除：应用配置/数据放 `workspace/`
+> 或各自的 `software/<app>/data`；RDP 会话日志改到 `~/.local/state/rdp/`。
 
 镜像名写法：`${REGISTRY}/${NAMESPACE}/<repo>:<tag>`  
 例：`registry.cn-hangzhou.aliyuncs.com/sarmn/base:noble`
@@ -193,8 +193,8 @@ printf '%s\n' ubuntu:noble alpine:3.22 \
 > `/deployment/software/dingtalk-hermes/README.md`。
 
 > `software:<os>-llama-cpp` 只带 CPU 后端（CUDA/HIP/Vulkan 等由后续独立镜像按需扩展），
-> 模型文件不打进镜像：运行时挂载 `/deployment/data/models` 或自行下载。例：
-> `llama-server -m /deployment/data/models/model.gguf --host 0.0.0.0 --port 8081`。
+> 模型文件不打进镜像：运行时挂载 `/deployment/workspace/models` 或自行下载。例：
+> `llama-server -m /deployment/workspace/models/model.gguf --host 0.0.0.0 --port 8081`。
 
 **桌面应用**（基于 `base:<os>-desktop`）
 
@@ -504,7 +504,8 @@ xfreerdp3 /v:<host>:3389 /u:sam /p:'你的密码' /cert:ignore /sec:nla
 - **分辨率**：由客户端决定（`/w:` `/h:`）；没有客户端时用
   `-e RESOLUTION=1920x1080`（默认）的虚拟显示器。
 - **端口**：`-e RDP_PORT=3389`（默认）可改；对外暴露时映射同一端口。
-- **日志**：会话相关日志都在容器的 `/deployment/logs/rdp-*.log`。
+- **日志**：会话相关日志都在容器内 `/deployment/accounts/sam/.local/state/rdp/rdp-*.log`
+  （sam-home 卷持久化）。
 - **fusermount3**：镜像把 `/usr/bin/fusermount3` 挪到 `/usr/local/libexec` 再软链回来。
   Ubuntu 25.10+ 的 apparmor 包给该二进制套了按路径命中的 profile（容器里
   `apparmor=unconfined` 也挡不住），不挪开会拒绝挂载，RDP 会话刚建立就退出。

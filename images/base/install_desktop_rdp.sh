@@ -85,9 +85,11 @@ mkdir -p "/run/user/${uid}"
 chown "${RUN_USER}:${RUN_USER}" "/run/user/${uid}"
 chmod 700 "/run/user/${uid}"
 
-# 会话日志（gnome-shell / GRD / pipewire）落在 /deployment/logs，便于排查
-mkdir -p /deployment/logs
-chown "${RUN_USER}:${RUN_USER}" /deployment/logs 2>/dev/null || true
+# 会话日志（gnome-shell / GRD / pipewire）放用户 state 目录，随 sam-home 卷持久化；
+# 不再占用 /deployment 顶层目录。
+RDP_LOG_DIR="${HOME_DIR}/.local/state/rdp"
+mkdir -p "${RDP_LOG_DIR}"
+chown -R "${RUN_USER}:${RUN_USER}" "${RDP_LOG_DIR}" 2>/dev/null || true
 EOF
   chmod 0755 /etc/cont-init.d/06-rdp-runtime
 }
@@ -213,7 +215,7 @@ EOF
 set -u
 HOME_DIR=/deployment/accounts/sam
 GRD_DIR="${HOME_DIR}/.local/share/gnome-remote-desktop"
-LOG_DIR=/deployment/logs
+LOG_DIR="${HOME_DIR}/.local/state/rdp"
 RESOLUTION="${RESOLUTION:-1920x1080}"
 RDP_PORT="${RDP_PORT:-3389}"
 # 默认密码：不设 RDP_PASSWORD 时使用，保证镜像开箱可用。
