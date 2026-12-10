@@ -223,15 +223,13 @@ pkg_update() {
   detect_distro || return 1
   case "$DISTRO_FAMILY" in
     debian)
-      # apt-get update 在部分源拉取失败时仍可能返回 0（只打 W: 警告），
-      # 这里把 Err:/E: 也当作失败，交给调用方重试或回退镜像源。
+      # 保留 apt 的完整输出；apt-get update 在部分源失败时仍可能返回 0，
+      # 真正的可用性由 beforeInstall 用 apt-cache 检查关键包来判断。
       local out rc
       out="$(apt-get update 2>&1)"
       rc=$?
       printf '%s\n' "$out"
-      [ "$rc" -eq 0 ] || return 1
-      printf '%s\n' "$out" | grep -qE '^(Err:|E:)' && return 1
-      return 0
+      return "$rc"
       ;;
     rpm)    dnf makecache -y ;;
   esac
@@ -561,16 +559,35 @@ beforeInstall(){
   echo "[global]
      index-url = https://mirrors.aliyun.com/pypi/simple/" > ~/.pip/pip.conf
 
-  if ! pkg_update; then
+  # apt-get update 部分源失败时可能仍返回 0；用 sudo（installBase 的第一个包）
+  # 是否可见来判断源是否真的可用。只看 Err: 会误伤 GitHub runner 上
+  # security/backports 之类的单源抖动。
+  local sources_ok=0
+  if pkg_update; then
+    sources_ok=1
+    if [ "$DISTRO_FAMILY" = "debian" ] && ! apt-cache show sudo >/dev/null 2>&1; then
+      echo "apt 源更新完成但 sudo 包不可见，按源失败处理" >&2
+      sources_ok=0
+    fi
+  fi
+
+  if [ "$sources_ok" -eq 0 ]; then
     if [ -n "$apt_sources_backup" ]; then
-      echo "阿里云源更新失败，回退到官方 ports.ubuntu.com 重试" >&2
+      echo "镜像源不可用，回退到官方 ports.ubuntu.com 重试" >&2
       cp -a "$apt_sources_backup" "$apt_sources"
-      pkg_update || { rm -f "$apt_sources_backup"; return 1; }
+      sources_ok=0
+      if pkg_update; then
+        if [ "$DISTRO_FAMILY" != "debian" ] || apt-cache show sudo >/dev/null 2>&1; then
+          sources_ok=1
+        fi
+      fi
+      [ "$sources_ok" -eq 1 ] || { rm -f "$apt_sources_backup"; return 1; }
     else
       return 1
     fi
   fi
   [ -n "$apt_sources_backup" ] && rm -f "$apt_sources_backup"
+  return 0
 }
 
 # Shared HTTP GET for installer version-resolve helpers.
@@ -848,7 +865,10 @@ autoExecuteFunc(){
   # 获取参数数量
   local num_args=${#args[@]}
 
-  beforeInstall || return 1
+  if ! beforeInstall; then
+    echo "beforeInstall 失败，终止安装（检查 apt/dnf 源与网络）" >&2
+    exit 1
+  fi
 
   # 遍历参数并逐个执行
   for ((i=0; i<num_args; i++)); do
