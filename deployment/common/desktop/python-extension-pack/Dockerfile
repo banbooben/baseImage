@@ -57,6 +57,14 @@ ARG VSCODE_PIN_VERSION
 # 默认下载源是阿里云 OSS CDN，FALLBACK 为官方站点（部分地区会返回下载验证页）。
 ARG APIFOX_DOWNLOAD_URL
 ARG APIFOX_DOWNLOAD_URL_FALLBACK
+# 圈圈（Circle）桌面客户端：vendor 只提供 x64 AppImage，构建期解包；arm64 构建设置
+# 为空/跳过。升级版本时同时改 URL、SHA256、VERSION 三个默认值（或 CI --build-arg 覆盖）。
+# 默认 URL 里的 sha256 查询参数与 CIRCLE_SHA256 保持一致。
+ARG CIRCLE_APPIMAGE_URL="https://circle-dev.datagrand.com/api/app-downloads/linux?arch=x64&client=local-agent&file=%E5%9C%88%E5%9C%88_v6.3_x64.AppImage&sha256=3bd50ee91fa157a2e11fb0fa5cf9b9fd68ef364bcdc182a26afdeb6de50f3e09&view=download"
+ARG CIRCLE_SHA256="3bd50ee91fa157a2e11fb0fa5cf9b9fd68ef364bcdc182a26afdeb6de50f3e09"
+ARG CIRCLE_VERSION="6.3"
+# 仅用于手动强制重下（URL 是版本化的，通常不需要）；留空不破坏缓存
+ARG CIRCLE_CACHE_BUST=""
 
 # install chrome、 dbeaver、wps、vscode、apifox
 COPY ./images/software/desktop/install_chrome.sh /tmp/install_chrome.sh
@@ -65,6 +73,7 @@ COPY ./images/software/desktop/dbeaver_prefetch.py /tmp/dbeaver_prefetch.py
 COPY ./images/software/desktop/install_wps.sh /tmp/install_wps.sh
 COPY ./images/software/desktop/install_vscode.sh /tmp/install_vscode.sh
 COPY ./images/software/desktop/install_apifox.sh /tmp/install_apifox.sh
+COPY ./images/software/desktop/install_circle.sh /tmp/install_circle.sh
 
 RUN set -eux; \
     /bin/bash /tmp/install_chrome.sh; \
@@ -81,6 +90,16 @@ RUN set -eux; \
     /bin/bash /tmp/install_dbeaver.sh; \
     ldconfig
 
+# 圈圈单独一层：vendor AppImage 较大（约 678MB），解包后约 2GB；更新版本时只需
+# 重下/重解包这一层，不影响 chrome/WPS/VS Code/Apifox/DBeaver 的缓存。
+RUN set -eux; \
+    echo "circle version: ${CIRCLE_VERSION}"; \
+    echo "circle sha256: ${CIRCLE_SHA256}"; \
+    echo "circle url: ${CIRCLE_APPIMAGE_URL}"; \
+    echo "circle cache bust: ${CIRCLE_CACHE_BUST}"; \
+    /bin/bash /tmp/install_circle.sh; \
+    ldconfig
+
 # 统一 ENV（避免分散定义导致 PATH/DISPLAY 互相覆盖）
 ENV CHROME_HOME=/deployment/software/chrome \
     CHROME_DATA=/deployment/software/chrome/data \
@@ -93,6 +112,7 @@ ENV CHROME_HOME=/deployment/software/chrome \
     VSCODE_DATA=/deployment/software/vscode/data \
     APIFOX_HOME=/deployment/software/apifox \
     APIFOX_DATA=/deployment/software/apifox/data \
+    CIRCLE_HOME=/deployment/software/circle \
     DISPLAY=:1 \
     PATH=/deployment/software/dbeaver:/deployment/software/code-server/bin:/deployment/bin:$PATH
 

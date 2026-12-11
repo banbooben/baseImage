@@ -57,6 +57,7 @@
 │   ├── code-server/        # VS Code Server
 │   ├── vscode/             # VS Code Desktop
 │   ├── apifox/             # Apifox API 工具（AppImage 解包）
+│   ├── circle/             # 圈圈桌面客户端（AppImage 解包）
 │   ├── chrome/             # Chromium 浏览器
 │   ├── dbeaver/            # DBeaver 数据库管理
 │   ├── wps/                # WPS Office
@@ -280,11 +281,18 @@ QEMU、网络波动：一旦某次变慢，后一层拉到的仍是上周推上�
 llama.cpp 在 `build-software-images.yml` 的矩阵里，可用 `llamacpp_version` 输入钉死版本
 （留空取最新 release）。
 
-**桌面开发环境**（基于 `base:<os>-desktop`，含 Xfce + Chrome + DBeaver + WPS + VS Code + Apifox + code-server + SSH）
+**桌面开发环境**（基于 `base:<os>-desktop`，含 Xfce + Chrome + DBeaver + WPS + VS Code + Apifox + 圈圈 + code-server + SSH）
 
 | 镜像 | Python | tag |
 |---|---|---|
 | `${REGISTRY}/${NAMESPACE}/deployment:<os>-desktop-python3.14-extension-pack` | 3.14 | `noble-desktop-python3.14-extension-pack` |
+
+> 圈圈（Circle）桌面客户端内置在 desktop extension-pack：构建期从 vendor x64 AppImage
+> 解包到 `/deployment/software/circle`，默认通过 `/etc/xdg/autostart/circle.desktop` 自启动。
+> 只有 amd64 安装，arm64 构建会跳过。升级时改
+> `deployment/common/desktop/python-extension-pack/Dockerfile` 里的
+> `CIRCLE_APPIMAGE_URL` / `CIRCLE_SHA256` / `CIRCLE_VERSION` 后重建镜像；应用数据在
+> `~/.local/share/com.datagrand.circle.paseo`，需要持久化 sam home。
 
 **服务器开发环境**（基于 `base:<os>`，含 code-server + SSH）
 
