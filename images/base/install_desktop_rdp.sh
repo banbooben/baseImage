@@ -32,11 +32,15 @@ installRdpDesktop() {
   #   python3-gi            rdp-primary-monitor（把 GRD 的虚拟显示器切成主显示器）
   #   ibus/ibus-libpinyin   中文输入法。Wayland 会话里 GTK/Qt 走输入法协议，
   #                         X11 变体用的 fcitx5 在这里不参与输入，GNOME 内建的是 ibus
+  #   ptyxis                Ubuntu 26.04 的默认终端。ubuntu-desktop-minimal 只把
+  #                         它放在 Recommends，pkg_install 带 --no-install-recommends，
+  #                         不显式装就会出现“点终端没反应”
   pkg_install \
       gnome-remote-desktop fuse3 \
       pipewire wireplumber \
       openssl python3-gi \
       ibus ibus-libpinyin \
+      ptyxis \
       fonts-wqy-zenhei fonts-wqy-microhei || return 1
 
   relocateFusermount3

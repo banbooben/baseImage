@@ -19,12 +19,14 @@ installGnomeDesktop() {
   pkg_update || return 1
 
   # ubuntu-desktop-minimal：GNOME 核心桌面（gnome-shell / gnome-session /
-  # nautilus / gnome-terminal 等）。pkg_install 统一带 --no-install-recommends，
+  # nautilus 等）。pkg_install 统一带 --no-install-recommends，
   # 否则 Recommends 里的 snapd 与 firefox（1:1snap1 过渡包）会被拉进来——
   # 容器里没有 snapd 运行环境，装了只会变大且不可用。
   pkg_install ubuntu-desktop-minimal || return 1
 
-  # VNC / X11 / 输入法 / 字体：与 xfce 变体同一套
+  # VNC / X11 / 输入法 / 字体：与 xfce 变体同一套。
+  # gnome-terminal：ubuntu-desktop-minimal 只是 Recommends，--no-install-recommends
+  # 不会装；noble 的默认终端用 gnome-terminal。
   pkg_install \
       tightvncserver \
       tigervnc-standalone-server \
@@ -38,6 +40,7 @@ installGnomeDesktop() {
       fcitx5 fcitx5-chinese-addons \
       fcitx5-frontend-gtk3 fcitx5-frontend-gtk2 fcitx5-frontend-qt5 \
       fcitx5-module-cloudpinyin \
+      gnome-terminal \
       fonts-wqy-zenhei fonts-wqy-microhei \
       python3-numpy || return 1
 
