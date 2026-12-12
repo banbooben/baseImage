@@ -477,6 +477,9 @@ docker run -d \
 - 非法值（非数字）只告警跳过，不会把容器 init 打挂。
 - `sshd` / `code-server` / `openresty` 等本来就是 root 的服务不受影响。
 
+> 桌面/服务器组合镜像的完整持久化挂载清单（sam-home、workspace、各应用 data 卷、
+> 圈圈数据位置）见 [deployment/README.md](deployment/README.md#持久化挂载)。
+
 ### RDP 桌面（`base:<os>-desktop-rdp`）
 
 `resolute`（Ubuntu 26.04）的 GNOME 50 只有 Wayland 会话，远程桌面改用
