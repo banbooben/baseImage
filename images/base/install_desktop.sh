@@ -586,9 +586,10 @@ initSystemBus() {
 #!/command/with-contenv bash
 rm -rf /run/systemd
 mkdir -p /run/dbus
-if [ ! -S /run/dbus/system_bus_socket ]; then
-  dbus-daemon --system --fork --nopidfile || true
-fi
+# 镜像层里可能残留构建期的 system_bus_socket；只判断 -S 会误以为总线在跑，
+# gnome-shell / GRD 随后连到没人监听的 socket，报 Connection refused。
+rm -f /run/dbus/system_bus_socket
+dbus-daemon --system --fork --nopidfile || true
 EOF
   chmod 0755 /etc/cont-init.d/05-dbus-system
 }

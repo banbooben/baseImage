@@ -89,7 +89,9 @@ chmod 700 "/run/user/${uid}"
 # 不再占用 /deployment 顶层目录。
 RDP_LOG_DIR="${HOME_DIR}/.local/state/rdp"
 mkdir -p "${RDP_LOG_DIR}"
-chown -R "${RUN_USER}:${RUN_USER}" "${RDP_LOG_DIR}" 2>/dev/null || true
+# .local/.local/state 是上面 mkdir 以 root 建的；只 chown 叶子会让 sam 无法创建
+# .local/share，gnome-remote-desktop 的凭据/TLS 会因权限失败并反复重启。
+chown -R "${RUN_USER}:${RUN_USER}" "${HOME_DIR}/.local" 2>/dev/null || true
 EOF
   chmod 0755 /etc/cont-init.d/06-rdp-runtime
 }
