@@ -1,0 +1,8 @@
+#!/command/with-contenv bash
+RUN_USER=sam
+HOME_DIR="/deployment/accounts/${RUN_USER}"
+# 06-rdp-runtime 以 root 创建 ~/.local/state/rdp，只 chown 叶子会让 sam
+# 无法创建 .local/share，gnome-remote-desktop 的凭据/TLS 会失败。
+if [ -d "${HOME_DIR}/.local" ]; then
+  chown -R "${RUN_USER}:${RUN_USER}" "${HOME_DIR}/.local" 2>/dev/null || true
+fi

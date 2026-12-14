@@ -1,0 +1,6 @@
+#!/command/with-contenv bash
+rm -rf /run/systemd
+mkdir -p /run/dbus
+# 镜像层可能残留构建期的 system_bus_socket；只判断 -S 会误以为总线在跑。
+rm -f /run/dbus/system_bus_socket
+dbus-daemon --system --fork --nopidfile || true
