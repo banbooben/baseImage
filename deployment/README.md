@@ -96,14 +96,14 @@ docker run -d --name nginx-code \
 ## 持久化挂载
 
 桌面开发环境里需要持久化的不止 `workspace`：VNC/SSH 凭据、code-server 用户配置、
-圈圈的登录密钥和本机 Agent 数据都在 `sam` 家目录；Chrome/DBeaver/VS Code/Apifox 也有
-各自的 profile。容器重建后这些目录会回到镜像初始状态，所以建议按下面的清单挂载。
+各应用 XDG 配置都在 `sam` 家目录；Chrome/DBeaver/VS Code/Apifox 也有各自的 profile。
+容器重建后这些目录会回到镜像初始状态，所以建议按下面的清单挂载。
 
 ### 路径清单
 
 | 容器路径 | 内容 | 是否必须 | 推荐挂载方式 |
 |---|---|---|---|
-| `/deployment/accounts/sam` | VNC 密码、SSH 密钥、code-server 用户配置、各应用 XDG 配置、**圈圈登录密钥和 local-agent 数据** | 必须 | 命名卷 `sam-home` |
+| `/deployment/accounts/sam` | VNC 密码、SSH 密钥、code-server 用户配置、各应用 XDG 配置 | 必须 | 命名卷 `sam-home` |
 | `/deployment/workspace` | 代码/工作区 | 必须 | 命名卷或 bind mount |
 | `/deployment/software/code-server/extensions` | code-server 已安装扩展（镜像已预置） | 建议 | 命名卷 `code-server-extensions` |
 | `/deployment/software/chrome/data` | Chrome 用户目录 | 可选 | 命名卷 |
@@ -112,18 +112,10 @@ docker run -d --name nginx-code \
 | `/deployment/software/vscode/extensions` | VS Code 预装扩展 | 可选 | 命名卷（保留预装扩展） |
 | `/deployment/software/apifox/data` | Apifox 用户数据 | 可选 | 命名卷 |
 
-圈圈的路径可以直接记成：
-
-- 数据：`~/.local/share/com.datagrand.circle.paseo`
-- 配置/更新计划：`~/.config/com.datagrand.circle.paseo`
-
-它们都在 `/deployment/accounts/sam` 里，挂好 `sam-home` 就够了，**不需要**单独挂圈圈目录。
-
 ### 不要挂载
 
 | 路径 | 原因 |
 |---|---|
-| `/deployment/software/circle` | 圈圈 AppImage 解包目录，属于镜像版本；挂卷会锁死旧版本，升级镜像不生效 |
 | `/deployment/software/python` | 运行时由镜像管理 |
 | `/deployment/software` 整体 | 会把所有软件版本一起锁死；只挂上面具体的 `*/data` |
 | `/deployment/logs` | 已从 base 镜像移除；RDP 日志在 sam 家目录的 `~/.local/state/rdp` |
@@ -202,8 +194,8 @@ chown -R 1000:1000 /srv/dev-desktop/sam-home   # 与 PUID/PGID 对齐
 
 - **VNC 密码优先级**：持久化的 `sam/.vnc/passwd` 优先于 `VNC_PASSWORD`。如果卷里已有
   密码文件，改环境变量不会生效；要换密码，先删掉 `sam-home` 里的 `.vnc/passwd`。
-- **升级镜像**：只替换镜像/容器，保留 `sam-home`、`workspace` 和各 `*/data` 卷。圈圈的
-  新版本通过重建镜像进入，登录状态和 Agent 数据都在 `sam-home` 里，不会丢。
+- **升级镜像**：只替换镜像/容器，保留 `sam-home`、`workspace` 和各 `*/data` 卷；应用
+  配置和登录状态都在持久化目录里，不会丢。
 
 ## 目录结构
 
