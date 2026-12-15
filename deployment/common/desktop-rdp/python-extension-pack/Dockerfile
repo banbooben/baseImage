@@ -85,21 +85,11 @@ RUN set -eux; \
     /bin/bash /tmp/install_chrome.sh; \
     ldconfig
 
-# WPS 12.1.2：官方 Linux 页面（linux.wps.cn）的当前个人版。
-# 该 CDN 要求 ?t=时间戳&k=md5(key+path+时间戳) 签名；WPS 12 已不再链接
-# libxml2.so.2，因此 amd64 不需要 legacy libxml2 兼容包。
+# WPS：amd64 默认装官方 12.x 个人版（仅提供 deb，CDN 地址的签名由
+# install_wps.sh 生成），arm64 官方 12.x 仅提供 x64，脚本自动回落到
+# 11.1.0.9719。需要固定版本/自定义地址时仍可用 WPS_PIN_VERSION / WPS_PKG_URL。
 RUN set -eux; \
-    if [ "$(uname -m)" = "x86_64" ]; then \
-      wps_uri="/wps/download/ep/Linux2023/29183/wps-office_12.1.2.29183.AK.preread.sw.Personal_806791_amd64.deb"; \
-      wps_key="7f8faaaa468174dc1c9cd62e5f218a5b"; \
-      wps_ts="$(date +%s)"; \
-      wps_sign="$(printf '%s' "${wps_key}${wps_uri}${wps_ts}" | md5sum | awk '{print $1}')"; \
-      WPS_PIN_VERSION="12.1.2.29183.AK.preread.sw" \
-      WPS_PKG_URL="https://wps-linux-personal.wpscdn.cn${wps_uri}?t=${wps_ts}&k=${wps_sign}" \
-        /bin/bash /tmp/install_wps.sh; \
-    else \
-      /bin/bash /tmp/install_wps.sh; \
-    fi; \
+    /bin/bash /tmp/install_wps.sh; \
     ldconfig
 
 RUN set -eux; \

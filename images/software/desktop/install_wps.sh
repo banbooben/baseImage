@@ -6,10 +6,11 @@
  #   /deployment/bin/wps                     # launcher (wps/wpp/et)
  #
  # Upstream: https://www.wps.com/download/
- #   amd64 / x86_64: 官方主 CDN（11.1.0.11723.XA），持续更新最新版
- #   arm64 / aarch64: wdl1.cache.wps.cn（11.1.0.9719）
+ #   amd64 / x86_64: 官方个人版 12.1.2（deb；CDN 下载地址带签名）
+ #   arm64 / aarch64: 11.1.0.9719（官方 12.x 仅提供 x64）
  # 版本通过 WPS_PIN_VERSION 覆盖；下载地址通过 WPS_PKG_URL（或历史变量
- # WPS_DEB_URL / WPS_RPM_URL）覆盖。
+ # WPS_DEB_URL / WPS_RPM_URL）覆盖。12.x 的默认地址由脚本按
+ # key + path + 时间戳生成签名。
  #
  # 发行版差异：
  #   包格式不同（deb 用 `_amd64` 后缀，rpm 用 `-1.x86_64` 后缀），由 setEnv 选；
@@ -17,6 +18,20 @@
  #   arm64 的 rpm 本身已带全 zh_CN MUI 与字体，无需补。
 ###
 source /deployment/scripts/common.sh
+
+# WPS 12 个人版的 CDN 下载路径与签名 key。URL 形式：
+#   https://wps-linux-personal.wpscdn.cn<path>?t=<时间戳>&k=md5(key+path+时间戳)
+WPS12_VERSION="12.1.2.29183.AK.preread.sw"
+WPS12_PATH="/wps/download/ep/Linux2023/29183/wps-office_12.1.2.29183.AK.preread.sw.Personal_806791_amd64.deb"
+WPS12_KEY="7f8faaaa468174dc1c9cd62e5f218a5b"
+
+wps12_url(){
+  local ts sign
+  ts="$(date +%s)"
+  sign="$(printf '%s' "${WPS12_KEY}${WPS12_PATH}${ts}" | md5sum | awk '{print $1}')"
+  printf 'https://wps-linux-personal.wpscdn.cn%s?t=%s&k=%s\n' \
+    "$WPS12_PATH" "$ts" "$sign"
+}
 
 check_target_arch(){
   ARCH=$(uname -m)
@@ -56,11 +71,22 @@ setEnv(){
       default_url="https://wdl1.cache.wps.cn/wps/download/ep/Linux2019/9719/wps-office-${WPS_VERSION}-1.aarch64.rpm"
     fi
   else
-    # amd64：官方主 CDN 最新版
-    WPS_VERSION="${WPS_PIN_VERSION:-11.1.0.11723.XA}"
+    # amd64：官方 12.x 个人版只提供 deb；rpm 发行版继续用 11.1。
     if [ "$pkg_ext" = "deb" ]; then
-      default_url="https://wdl1.pcfg.cache.wpscdn.com/wpsdl/wpsoffice/download/linux/11723/wps-office_${WPS_VERSION}_amd64.deb"
+      WPS_VERSION="${WPS_PIN_VERSION:-${WPS12_VERSION}}"
+      if [ -z "${WPS_PKG_URL:-}${WPS_DEB_URL:-}${WPS_RPM_URL:-}" ]; then
+        case "$WPS_VERSION" in
+          "$WPS12_VERSION")
+            default_url="$(wps12_url)" ;;
+          11.1.0.11723.XA)
+            default_url="https://wdl1.pcfg.cache.wpscdn.com/wpsdl/wpsoffice/download/linux/11723/wps-office_${WPS_VERSION}_amd64.deb" ;;
+          *)
+            echo "WPS_PIN_VERSION=${WPS_VERSION} 没有内置下载地址，请同时设置 WPS_PKG_URL" >&2
+            return 1 ;;
+        esac
+      fi
     else
+      WPS_VERSION="${WPS_PIN_VERSION:-11.1.0.11723.XA}"
       default_url="https://wdl1.pcfg.cache.wpscdn.com/wpsdl/wpsoffice/download/linux/11723/wps-office-${WPS_VERSION}-1.x86_64.rpm"
     fi
   fi
@@ -282,9 +308,10 @@ COPY --from=<wps-image> /deployment/software/wps /deployment/software/wps
 COPY --from=<wps-image> /deployment/bin/wps /deployment/bin/wps
 \`\`\`
 
-Supports amd64 + arm64.
-  amd64 / x86_64: 官方主 CDN（最新版，11.1.0.11723.XA）
-  arm64 / aarch64: wdl1.cache.wps.cn（11.1.0.9719）
+Installed version: ${WPS_VERSION} (${TARGET_ARCH}, ${WPS_PKG_EXT})
+
+  amd64 / x86_64: 默认 WPS 12.x 个人版（deb；12.x 仅提供 x64）
+  arm64 / aarch64: 默认 11.1.0.9719（官方 12.x 仅提供 x64）
 EOF
 
   chown -R sam:sam "${INSTALL_PATH}"
