@@ -14,21 +14,24 @@ env:
   NAMESPACE: ${{ secrets.NAMESPACE }}
 
 jobs:
-  # ── python-extension-pack（desktop / server × Python 3.14）────────────
+  # ── python-extension-pack（noble desktop/server + resolute RDP × Python 3.14）
   build-python-ext-pack:
     runs-on: ubuntu-latest
-    # 只产出 Ubuntu(noble)；openEuler 镜像已停用（2026-11）
+    # noble：desktop / server；resolute：desktop-rdp（GNOME 50 + headless RDP）。
+    # RDP 的 base 是 resolute，Python / code-server 工具链仍复用 noble。
     # os_tag 既进产物 tag，也作为 build-arg 透传给 Dockerfile 派生上游层标签。
-    # target 矩阵条目：flavor=desktop|server（决定 Dockerfile 目录与 tag），
+    # target 矩阵条目：flavor=desktop|server|desktop-rdp（决定 Dockerfile 目录与 tag），
     # series=Python 系列（透传 PYTHON_SERIES build-arg）
     strategy:
       fail-fast: false
       matrix:
-        os_tag:
-          - noble
-        target:
-          - { flavor: desktop, series: "3.14" }
-          - { flavor: server, series: "3.14" }
+        include:
+          - os_tag: noble
+            target: { flavor: desktop, series: "3.14" }
+          - os_tag: noble
+            target: { flavor: server, series: "3.14" }
+          - os_tag: resolute
+            target: { flavor: desktop-rdp, series: "3.14" }
     steps:
       - uses: actions/checkout@v7
 
