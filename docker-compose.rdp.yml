@@ -1,0 +1,88 @@
+# 本地测试：deployment:resolute-desktop-rdp-python3.14-extension-pack
+#
+# 启动：
+#   sudo docker compose -f docker-compose.rdp.yml up -d
+#   sudo docker compose -f docker-compose.rdp.yml logs -f
+#   sudo docker compose -f docker-compose.rdp.yml down     # 加 -v 连数据卷一起删
+#
+# 访问：
+#   RDP          <host>:3389   用户名 sam，密码见 RDP_PASSWORD
+#                Windows 用 mstsc；FreeRDP：
+#                xfreerdp3 /v:<host>:3389 /u:sam /p:'密码' /cert:ignore /sec:nla
+#   code-server  http://127.0.0.1:8080   密码见 CODE_SERVER_PASSWORD（按需放开端口）
+#   SSH          ssh -p 2222 sam@127.0.0.1（按需放开端口）
+#
+# 圈圈（Circle）：
+#   宿主机 CIRCLE_HOST_DIR（默认 /srv/circle）里放好：
+#     install-circle.sh、09-circle、quanquan.AppImage
+#   容器启动时 09-circle 自动安装/更新，并在 GNOME 会话就绪后拉起圈圈。
+#   换版本：覆盖 quanquan.AppImage 后重启容器。
+#
+# 注意：仓库根目录的 docker-compose.yml 是 noble VNC 桌面，不是这个 RDP 镜像。
+
+name: desktop-rdp
+
+services:
+  desktop:
+    image: ${IMAGE:-registry.cn-hangzhou.aliyuncs.com/sarmn/deployment:resolute-desktop-rdp-python3.14-extension-pack}
+    container_name: desktop-rdp
+    hostname: dev-desktop
+    restart: unless-stopped
+
+    # GUI 应用 / WebKit 共用内存盘
+    shm_size: "2gb"
+
+    # RDP 会话运行期需要，缺一不可（详见 README 的 “RDP 桌面” 一节）
+    devices:
+      - "/dev/fuse:/dev/fuse"
+    cap_add:
+      - SYS_ADMIN
+    security_opt:
+      - apparmor=unconfined
+      - seccomp=unconfined
+
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:3389:3389"   # RDP
+      # - "${BIND_ADDR:-127.0.0.1}:8080:8080" # code-server（需要时放开）
+      # - "${BIND_ADDR:-127.0.0.1}:2222:22"   # SSH（需要时放开）
+
+    environment:
+      TZ: "${TZ:-Asia/Shanghai}"
+      # 与宿主机 uid/gid 对齐，挂 bind mount 时避免 sam 写不进去
+      PUID: "${PUID:-1000}"
+      PGID: "${PGID:-1000}"
+      RESOLUTION: "${RESOLUTION:-1920x1080}"
+      # RDP 登录密码（用户名固定 sam）；生产环境务必覆盖
+      RDP_PASSWORD: "${RDP_PASSWORD:-Sam.5H8g}"
+      # code-server 密码（放开 8080 时需要）
+      PASSWORD: "${CODE_SERVER_PASSWORD:-Sam.5H8g}"
+
+      # 圈圈入口：由 09-circle 在容器启动时消费
+      CIRCLE_APPIMAGE: /opt/circle/quanquan.AppImage
+      # 可选：
+      # CIRCLE_START: "1"                 # 0 = 只安装不启动
+      # CIRCLE_WAIT: "180"                # 等 GNOME 会话的秒数
+      # CIRCLE_USER: "sam"
+      # CIRCLE_INSTALL_DIR: /deployment/software/circle
+
+    volumes:
+      # sam 的家目录：SSH 密钥、RDP 证书、圈圈登录态都在这里
+      - sam-home:/deployment/accounts/sam
+      # 代码工作区（code-server / VS Code 打开的就是它）
+      - workspace:/deployment/workspace
+
+      # 圈圈安装器与 s6 cont-init 入口（宿主文件必须存在且有执行位；
+      # 文件不存在时 Docker 会在挂载点建目录，09-circle 将无法执行）
+      - ${CIRCLE_HOST_DIR:-/srv/circle}/install-circle.sh:/deployment/bin/install-circle:ro
+      - ${CIRCLE_HOST_DIR:-/srv/circle}/09-circle:/etc/cont-init.d/09-circle:ro
+
+      # AppImage 挂目录而不是单文件：宿主换包后容器里能看到新文件
+      - ${CIRCLE_HOST_DIR:-/srv/circle}:/opt/circle:ro
+
+      # 可选：持久化已解包的程序，避免每次启动重新解包
+      - circle:/deployment/software/circle
+
+volumes:
+  sam-home:
+  workspace:
+  circle:
