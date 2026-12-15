@@ -204,3 +204,20 @@ tail -n 50 ~sam/.local/state/circle-app.log
 
    安装器默认会安装并启动；只想安装时加 `--no-start`，测试时可加
    `--install-dir /tmp/circle-test --no-links`。
+
+## Docker 卷作为安装目录
+
+`INSTALL_DIR` 可以是 Docker 命名卷（compose 把 `sym-circle` 挂到
+`/deployment/software/circle`）。挂载点本身不能 `mv`（会报
+`Device or resource busy`），安装器会检测 mountpoint，改为“备份目录内容 →
+把新树复制进去”。
+
+另外，compose 里 `install-circle.sh` / `09-circle` 是**单文件 bind mount**，
+绑定的是 inode。宿主上用 `cp` / `install` 覆盖文件不会进入正在运行的容器，
+更新脚本后必须重建容器：
+
+```bash
+docker compose up -d --force-recreate
+```
+
+AppImage 挂的是目录（`/opt/circle`），覆盖文件后重启容器即可，不受 inode 影响。

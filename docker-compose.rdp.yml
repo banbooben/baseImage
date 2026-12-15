@@ -72,7 +72,9 @@ services:
       - workspace:/deployment/workspace
 
       # 圈圈安装器与 s6 cont-init 入口（宿主文件必须存在且有执行位；
-      # 文件不存在时 Docker 会在挂载点建目录，09-circle 将无法执行）
+      # 文件不存在时 Docker 会在挂载点建目录，09-circle 将无法执行）。
+      # 这是单文件 bind mount，绑定 inode：更新后必须
+      # docker compose up -d --force-recreate，单纯 cp 覆盖不会生效。
       - ${CIRCLE_HOST_DIR:-/srv/circle}/install-circle.sh:/deployment/bin/install-circle:ro
       - ${CIRCLE_HOST_DIR:-/srv/circle}/09-circle:/etc/cont-init.d/09-circle:ro
 

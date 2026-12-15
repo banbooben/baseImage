@@ -210,15 +210,47 @@ install_appimage() {
     stop_circle
   fi
   mkdir -p "$(dirname "$INSTALL_DIR")"
-  if [ -e "$INSTALL_DIR" ] || [ -L "$INSTALL_DIR" ]; then
-    bak="${INSTALL_DIR}.bak-$(date +%Y%m%d-%H%M%S)"
-    mv "$INSTALL_DIR" "$bak"
-    log "旧版本已备份: $bak"
+
+  # Docker 命名卷是挂载点，不能对挂载点本身 mv（EBUSY）。这种情况下改为
+  # “备份目录内容 → 清空 → 把新树复制进去”；非挂载目录仍用整目录 rename。
+  local is_mount=0
+  if command -v mountpoint >/dev/null 2>&1; then
+    mountpoint -q "$INSTALL_DIR" 2>/dev/null && is_mount=1
+  elif [ "$(stat -c %d "$INSTALL_DIR" 2>/dev/null)" != "$(stat -c %d "$(dirname "$INSTALL_DIR")" 2>/dev/null)" ]; then
+    is_mount=1
+  fi
+
+  if [ "$is_mount" = 1 ]; then
+    mkdir -p "$INSTALL_DIR"
+    if [ -n "$(find "$INSTALL_DIR" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)" ]; then
+      bak="${INSTALL_DIR}.bak-$(date +%Y%m%d-%H%M%S)"
+      mkdir -p "$bak"
+      find "$INSTALL_DIR" -mindepth 1 -maxdepth 1 -exec mv -t "$bak" -- {} +
+      log "旧版本内容已备份: $bak"
+    fi
+    cp -a --reflink=auto "$src/." "$INSTALL_DIR/" 2>/dev/null \
+      || cp -a "$src/." "$INSTALL_DIR/"
+    rm -rf "$src"
+  else
+    if [ -e "$INSTALL_DIR" ] || [ -L "$INSTALL_DIR" ]; then
+      bak="${INSTALL_DIR}.bak-$(date +%Y%m%d-%H%M%S)"
+      if mv "$INSTALL_DIR" "$bak" 2>/dev/null; then
+        log "旧版本已备份: $bak"
+      else
+        # 非 mountpoint 但仍被占用：退化为内容替换
+        mkdir -p "$bak"
+        find "$INSTALL_DIR" -mindepth 1 -maxdepth 1 -exec mv -t "$bak" -- {} +
+        log "旧版本内容已备份: $bak"
+      fi
+    fi
+    mv "$src" "$INSTALL_DIR"
+  fi
+
+  if [ -n "${bak:-}" ]; then
     ls -1dt "${INSTALL_DIR}.bak-"* 2>/dev/null | tail -n +2 | while IFS= read -r old; do
       rm -rf -- "$old"
     done || true
   fi
-  mv "$src" "$INSTALL_DIR"
   if [ -n "$app_rel" ] && [ -f "$bak/$app_rel" ]; then
     mkdir -p "$(dirname "$INSTALL_DIR/$app_rel")"
     ln -f -- "$bak/$app_rel" "$INSTALL_DIR/$app_rel" 2>/dev/null \
