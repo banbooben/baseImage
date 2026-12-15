@@ -167,3 +167,40 @@ tail -n 50 ~sam/.local/state/circle-app.log
 - 圈圈跑在原生 Wayland 会话里；如果换成纯 X11 的桌面镜像，输入问题需要另行处理。
 - 安装器需要 root（写 `/deployment/bin`、`/usr/share/applications`、`/etc/xdg/autostart`）；
   `09-circle` 在 s6 的 cont-init 阶段本来就是 root。
+
+## 常见问题：圈圈没有启动 / 日志为空
+
+按顺序检查：
+
+1. **宿主脚本必须有执行位**。只读 bind mount 不会帮你补 `+x`：
+
+   ```bash
+   chmod 0755 data/circle/install-circle.sh data/circle/09-circle
+   ls -l data/circle/install-circle.sh data/circle/09-circle
+   # 期望 -rwxr-xr-x
+   ```
+
+2. **`09-circle` 要用当前版本**。旧版本会传 `--start`，而旧安装器只认
+   `--no-start`，会报 `未知参数: --start`。当前版本默认就启动；新安装器也
+   兼容 `--start`，但建议把 `09-circle` 一起更新。
+
+3. **容器内确认挂载后的模式**：
+
+   ```bash
+   docker exec -u root <container> \
+     ls -l /etc/cont-init.d/09-circle /deployment/bin/install-circle
+   ```
+
+   不是 `-rwxr-xr-x` 就回到第 1 步（修改的是宿主机上的文件）。
+
+4. **手动执行一次，看真实报错**：
+
+   ```bash
+   docker exec -u root <container> bash /deployment/bin/install-circle
+   tail -n 100 /deployment/accounts/sam/.local/state/circle-bootstrap.log
+   ls -l /deployment/software/circle
+   pgrep -a -u sam -x circle-paseo
+   ```
+
+   安装器默认会安装并启动；只想安装时加 `--no-start`，测试时可加
+   `--install-dir /tmp/circle-test --no-links`。

@@ -21,6 +21,7 @@
 #   --appimage PATH     指定 AppImage（默认读 CIRCLE_APPIMAGE，或自动查找）
 #   --user NAME         桌面用户（默认 sam）
 #   --install-dir DIR   安装目录（默认 /deployment/software/circle）
+#   --start             兼容旧脚本（默认行为，可不传）
 #   --no-start          只安装，不启动
 #   --no-links          不写 /deployment/bin、桌面和自启动入口（测试用）
 #   --wait SECONDS      等待 GNOME 会话的秒数（默认 180）
@@ -65,6 +66,7 @@ while [ $# -gt 0 ]; do
     --user)        TARGET_USER="${2:?--user 需要用户名}"; shift 2 ;;
     --install-dir) INSTALL_DIR="${2:?--install-dir 需要路径}"; shift 2 ;;
     --wait)        WAIT_SECONDS="${2:?--wait 需要秒数}"; shift 2 ;;
+    --start)       DO_START=1; shift ;;
     --no-start)    DO_START=0; shift ;;
     --no-links)    DO_LINKS=0; shift ;;
     --force)       FORCE=1; shift ;;
