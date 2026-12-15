@@ -25,11 +25,6 @@ RUN cd /tmp/pydeps \
         --no-cache \
         -r /tmp/pydeps/requirements.txt
 
-# resolute 的 libxml2 soname 是 16，而 WPS 11.1 仍链接 libxml2.so.2。
-# 从 noble 基座取 libxml2 2.9 + ICU74，放到 WPS 自己的 office6（LD_LIBRARY_PATH
-# 第一位），只影响 WPS 进程，不污染系统库。
-FROM ${REGISTRY}/${NAMESPACE}/base:${TOOLCHAIN_OS_TAG} AS noblelibs
-
 FROM ${REGISTRY}/${NAMESPACE}/base:${OS_TAG}-desktop-rdp
 
 LABEL authors="****"
@@ -88,8 +83,30 @@ RUN set -eux; \
 
 RUN set -eux; \
     /bin/bash /tmp/install_chrome.sh; \
-    /bin/bash /tmp/install_wps.sh; \
+    ldconfig
+
+# WPS 12.1.2：官方 Linux 页面（linux.wps.cn）的当前个人版。
+# 该 CDN 要求 ?t=时间戳&k=md5(key+path+时间戳) 签名；WPS 12 已不再链接
+# libxml2.so.2，因此 amd64 不需要 legacy libxml2 兼容包。
+RUN set -eux; \
+    if [ "$(uname -m)" = "x86_64" ]; then \
+      wps_uri="/wps/download/ep/Linux2023/29183/wps-office_12.1.2.29183.AK.preread.sw.Personal_806791_amd64.deb"; \
+      wps_key="7f8faaaa468174dc1c9cd62e5f218a5b"; \
+      wps_ts="$(date +%s)"; \
+      wps_sign="$(printf '%s' "${wps_key}${wps_uri}${wps_ts}" | md5sum | awk '{print $1}')"; \
+      WPS_PIN_VERSION="12.1.2.29183.AK.preread.sw" \
+      WPS_PKG_URL="https://wps-linux-personal.wpscdn.cn${wps_uri}?t=${wps_ts}&k=${wps_sign}" \
+        /bin/bash /tmp/install_wps.sh; \
+    else \
+      /bin/bash /tmp/install_wps.sh; \
+    fi; \
+    ldconfig
+
+RUN set -eux; \
     /bin/bash /tmp/install_vscode.sh; \
+    ldconfig
+
+RUN set -eux; \
     /bin/bash /tmp/install_apifox.sh; \
     ldconfig
 
@@ -99,16 +116,30 @@ RUN set -eux; \
     /bin/bash /tmp/install_dbeaver.sh; \
     ldconfig
 
-# WPS 的 libxml2 ABI 兼容层（resolute 只有 libxml2.so.16）
-COPY --from=noblelibs /usr/lib/x86_64-linux-gnu/libxml2.so.2.9.14 /deployment/software/wps/opt/office6/
-COPY --from=noblelibs /usr/lib/x86_64-linux-gnu/libicuuc.so.74.2 /deployment/software/wps/opt/office6/
-COPY --from=noblelibs /usr/lib/x86_64-linux-gnu/libicudata.so.74.2 /deployment/software/wps/opt/office6/
+# arm64 仍走 WPS 11.1（官方 12.x 页面只提供 x64），它链接 libxml2.so.2，
+# 而 resolute 只有 libxml2.so.16；用 noble 的 legacy-ABI 包做兼容。
+# amd64 用 WPS 12，不再需要这一层。
 RUN set -eux; \
-    cd /deployment/software/wps/opt/office6; \
-    ln -sfn libxml2.so.2.9.14 libxml2.so.2; \
-    ln -sfn libicuuc.so.74.2 libicuuc.so.74; \
-    ln -sfn libicudata.so.74.2 libicudata.so.74; \
-    ldconfig
+    if [ "$(uname -m)" != "x86_64" ]; then \
+      printf '%s\n' \
+        'deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://archive.ubuntu.com/ubuntu noble main universe' \
+        'deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://archive.ubuntu.com/ubuntu noble-updates main universe' \
+        'deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://security.ubuntu.com/ubuntu noble-security main universe' \
+        > /etc/apt/sources.list.d/noble-compat.list; \
+      apt-get update; \
+      DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libxml2 libicu74; \
+      rm -f /etc/apt/sources.list.d/noble-compat.list; \
+      apt-get update; \
+      rm -rf /var/lib/apt/lists/*; \
+      ldconfig; \
+    fi
+
+# RDP 的 GNOME Wayland 会话：WPS 是 Qt/X11，GNOME 菜单启动通常带
+# DISPLAY/XAUTHORITY；从裸 shell/终端启动时用 XWayland :0 + mutter auth 兜底。
+COPY ./deployment/common/desktop-rdp/python-extension-pack/wps-rdp.sh /deployment/software/wps/wps-rdp.sh
+RUN set -eux; \
+    chmod 0755 /deployment/software/wps/wps-rdp.sh; \
+    ln -sfn /deployment/software/wps/wps-rdp.sh /deployment/bin/wps
 
 ENV CHROME_HOME=/deployment/software/chrome \
     CHROME_DATA=/deployment/software/chrome/data \
