@@ -101,7 +101,11 @@ installed_bin() { printf '%s\n' "$INSTALL_DIR/usr/bin/circle-paseo"; }
 session_env() {
   local pid="$1" key="$2"
   [ -r "/proc/$pid/environ" ] || return 0
-  tr '\0' '\n' <"/proc/$pid/environ" 2>/dev/null | sed -n "s/^${key}=//p" | head -n1
+  # cont-init 以 root 运行，但部分宿主机（hidepid / ptrace_scope）下 root 也
+  # 读不到其他用户的 environ；改用目标用户读自己的 /proc。
+  runuser -u "$TARGET_USER" -- /bin/cat "/proc/$pid/environ" 2>/dev/null \
+    | tr '\0' '\n' 2>/dev/null \
+    | sed -n "s/^${key}=//p" | head -n1 || true
 }
 
 elf_machine() {
