@@ -82,7 +82,22 @@ services:
       # 可选：持久化已解包的程序，避免每次启动重新解包
       - circle:/deployment/software/circle
 
+      # 可选应用数据：不挂也能用，但容器重建后登录态/扩展/驱动会丢。
+      # 命名卷首次挂载时 Docker 会把镜像里对应目录的内容复制进来。
+      - sym-code-server-extensions:/deployment/software/code-server/extensions
+      - sym-chrome-data:/deployment/software/chrome/data
+      - sym-dbeaver-data:/deployment/software/dbeaver/data
+      - sym-vscode-data:/deployment/software/vscode/data
+      - sym-vscode-extensions:/deployment/software/vscode/extensions
+      - sym-apifox-data:/deployment/software/apifox/data
+
 volumes:
   sam-home:
   workspace:
   circle:
+  sym-code-server-extensions:
+  sym-chrome-data:
+  sym-dbeaver-data:
+  sym-vscode-data:
+  sym-vscode-extensions:
+  sym-apifox-data:
