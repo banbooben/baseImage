@@ -1,0 +1,4 @@
+#!/bin/bash
+# s6 cont-init：在容器启动时安装/更新圈圈，并在 GNOME/RDP 会话就绪后启动。
+# 必须后台执行，避免 cont-init 阻塞容器启动。
+setsid /deployment/bin/install-circle --start >>/var/log/circle-bootstrap.log 2>&1 </dev/null &
