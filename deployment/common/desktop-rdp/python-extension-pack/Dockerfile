@@ -109,12 +109,14 @@ RUN set -eux; \
 # arm64 仍走 WPS 11.1（官方 12.x 页面只提供 x64），它链接 libxml2.so.2，
 # 而 resolute 只有 libxml2.so.16；用 noble 的 legacy-ABI 包做兼容。
 # amd64 用 WPS 12，不再需要这一层。
+# 非 x86_64 的 Ubuntu 包在 ports.ubuntu.com；archive/security.ubuntu.com
+# 没有 arm64 的 noble 索引，写错会在 apt-get update 阶段 404。
 RUN set -eux; \
     if [ "$(uname -m)" != "x86_64" ]; then \
       printf '%s\n' \
-        'deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://archive.ubuntu.com/ubuntu noble main universe' \
-        'deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://archive.ubuntu.com/ubuntu noble-updates main universe' \
-        'deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://security.ubuntu.com/ubuntu noble-security main universe' \
+        'deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://ports.ubuntu.com/ubuntu-ports noble main universe' \
+        'deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://ports.ubuntu.com/ubuntu-ports noble-updates main universe' \
+        'deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://ports.ubuntu.com/ubuntu-ports noble-security main universe' \
         > /etc/apt/sources.list.d/noble-compat.list; \
       apt-get update; \
       DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libxml2 libicu74; \
