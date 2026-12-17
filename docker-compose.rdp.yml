@@ -55,6 +55,8 @@ services:
       PUID: "${PUID:-1000}"
       PGID: "${PGID:-1000}"
       RESOLUTION: "${RESOLUTION:-1920x1080}"
+      # 可选：字号缩放（1.0/1.25/1.5）。分辨率由客户端决定，觉得字小调这个。
+      # TEXT_SCALING_FACTOR: "1.25"
       # 留空则使用镜像内置默认值（session.sh 里 ${RDP_PASSWORD:-Sam.5H8g}）。
       # 默认值在镜像脚本和 README 里都能看到，不是真正的秘密；要覆盖就在 .env 里设置。
       RDP_PASSWORD: "${RDP_PASSWORD:-}"

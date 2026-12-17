@@ -282,6 +282,13 @@ gsettings set org.gnome.desktop.input-sources sources \
     "[('ibus', 'libpinyin'), ('xkb', 'us')]" \
     >"${LOG_DIR}/rdp-input.log" 2>&1 || true
 
+# 桌面字号缩放：RDP 分辨率由客户端决定，觉得字小就调这个（1.25 / 1.5），
+# 不改分辨率也能让 GTK/终端的字变大。不设置时保持用户自己的 dconf 值。
+if [ -n "${TEXT_SCALING_FACTOR:-}" ]; then
+  gsettings set org.gnome.desktop.interface text-scaling-factor "$TEXT_SCALING_FACTOR" \
+      >"${LOG_DIR}/rdp-scaling.log" 2>&1 || true
+fi
+
 # RDP 登录凭据：写 ~/.local/share/gnome-remote-desktop/credentials.ini。
 # 没有 TPM，GRD 回落到 GKeyFile（文件权限 600）。
 grdctl --headless rdp set-credentials sam "$RDP_PASSWORD" \

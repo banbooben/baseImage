@@ -508,7 +508,10 @@ xfreerdp3 /v:<host>:3389 /u:sam /p:'你的密码' /cert:ignore /sec:nla
 - **证书**：首次启动时在容器内自签生成 `~/.local/share/gnome-remote-desktop/rdp-tls.{crt,key}`
   （不进镜像）。客户端首次连接信任一次即可；`/cert:ignore` 跳过校验。
 - **分辨率**：由客户端决定（`/w:` `/h:`）；没有客户端时用
-  `-e RESOLUTION=1920x1080`（默认）的虚拟显示器。
+  `-e RESOLUTION=1920x1080`（默认）的虚拟显示器。在 GNOME 设置里改不了是正常的：
+  headless 远端显示器只有客户端请求的那一个模式。
+- **字号**：分辨率不动、只把字放大用 `-e TEXT_SCALING_FACTOR=1.25`（1.0/1.25/1.5），
+  影响 GTK 应用和终端；不设置时保留 `sam` 自己 dconf 里的值。
 - **端口**：`-e RDP_PORT=3389`（默认）可改；对外暴露时映射同一端口。
 - **日志**：会话相关日志都在容器内 `/deployment/accounts/sam/.local/state/rdp/rdp-*.log`
   （sam-home 卷持久化）。
