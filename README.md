@@ -101,7 +101,7 @@
 | `${REGISTRY}/${NAMESPACE}/base:<os>-runtime` | 运行时基础镜像（只有运行期依赖，不含 gcc / -dev 头文件；语言与中间件镜像的最终层用它做 FROM） |
 | `${REGISTRY}/${NAMESPACE}/base:<os>-desktop` | 桌面基础镜像（Xfce + VNC + 中文字体） |
 | `${REGISTRY}/${NAMESPACE}/base:<os>-desktop-gnome` | GNOME 桌面变体（`ubuntu-desktop-minimal` + VNC + 中文字体，仅 Ubuntu；与 `-desktop` 并存，完整 GNOME 约多 500MB） |
-| `${REGISTRY}/${NAMESPACE}/base:<os>-desktop-rdp` | GNOME 50 Wayland 桌面 + gnome-remote-desktop 的 headless RDP（仅 `resolute`；端口 3389，无 VNC/noVNC，运行期需要 `/dev/fuse` 等权限，见 [RDP 桌面](#rdp-桌面baseos-desktop-rdp)） |
+| `${REGISTRY}/${NAMESPACE}/base:<os>-desktop-rdp` | GNOME 50 Wayland 桌面 + gnome-remote-desktop 的 headless 远程桌面（仅 `resolute`；默认 RDP 3389，`DESKTOP_MODE=vnc` 时同一桌面走 VNC 5900 + noVNC 6080；运行期需要 `/dev/fuse` 等权限，见 [RDP 桌面](#rdp-桌面baseos-desktop-rdp)） |
 
 #### 同步其它上游镜像（手动）
 
@@ -394,7 +394,7 @@ GitHub Secrets 与 GitLab CI/CD Variables **同名**：
 |---|---|---|
 | `SAM_PASSWORD` | 设置业务用户 `sam` 的密码；同时开启 SSH 密码登录，并把 `sam` 的 sudo 切回**需要密码** | 账户锁定，仅密钥登录，免密 sudo |
 | `VNC_PASSWORD` | 桌面镜像启动时生成 `~/.vnc/passwd`（TigerVNC 只取前 8 个字符） | 使用默认密码 `Sam.5H8g` |
-| `RDP_PASSWORD` | `-desktop-rdp` 变体的 RDP 登录密码（用户名固定 `sam`） | 镜像内默认 `Sam.5H8g`（公开值）；`docker-compose.rdp.yml` 留空即使用该默认值 |
+| `RDP_PASSWORD` | `-desktop-rdp` 变体的远程桌面密码（用户名固定 `sam`；`DESKTOP_MODE=vnc` 时 VNC 认证只取前 8 个字符） | 镜像内默认 `Sam.5H8g`（公开值）；`docker-compose.rdp.yml` 留空即使用该默认值 |
 | `REDIS_PASSWORD` | Redis 启动时生成追加 `requirepass` 的运行期配置（覆盖 conf 里的同名指令） | 无 `requirepass` |
 
 ```bash
@@ -477,8 +477,44 @@ docker run -d \
 
 ### RDP 桌面（`base:<os>-desktop-rdp`）
 
-`resolute`（Ubuntu 26.04）的 GNOME 50 只有 Wayland 会话，远程桌面改用
-`gnome-remote-desktop` 的 **headless RDP**（端口 3389），没有 VNC / noVNC。
+`resolute`（Ubuntu 26.04）的 GNOME 50 只有 Wayland 会话，远程桌面由
+`gnome-remote-desktop` 的 **headless 后端**提供。镜像同时带 RDP 和 VNC 两套
+后端，用 `DESKTOP_MODE` 选择，同一时间只运行一种：默认 `rdp`（端口 3389）；
+`vnc` 时在同一个 GNOME 会话上启动 VNC（5900）和 websockify/noVNC（6080）。
+
+#### 双模式：RDP 与 noVNC
+
+```bash
+# noVNC 模式
+docker run -d --name desktop-rdp \
+  -p 6080:6080 \
+  --device /dev/fuse --cap-add SYS_ADMIN \
+  --security-opt apparmor=unconfined \
+  --security-opt seccomp=unconfined \
+  -e DESKTOP_MODE=vnc \
+  -e RDP_PASSWORD='你的密码' \
+  registry.cn-hangzhou.aliyuncs.com/sarmn/base:resolute-desktop-rdp
+# 浏览器打开 http://<host>:6080/vnc.html
+```
+
+- **同一个桌面**：VNC 是 GRD 的 headless 后端加在同一个 GNOME 会话上，
+  应用、文件、登录态和 RDP 模式完全一致；切换模式只需改 `DESKTOP_MODE`
+  并重建容器，两种进程不会同时运行。
+- **VNC 密码**：沿用 `RDP_PASSWORD`，但 RFB 的 VNC 认证基于 DES，
+  **只使用前 8 个字符**（默认密码 `Sam.5H8g` 正好 8 位）。noVNC 弹窗里输入
+  前 8 位即可。
+- **端口**：`-e VNC_PORT=5900`（容器内原始 VNC，默认不对外映射）、
+  `-e NOVNC_PORT=6080`（noVNC 页面和 WebSocket）。
+- **传输安全**：noVNC 这一路是明文 HTTP/WebSocket，只适合内网使用；
+  暴露到不可信网络时请在前面加 HTTPS 反向代理（或给 websockify 配
+  `--cert`/`--key` 启动 TLS）。
+- **为什么自编译**：Ubuntu 的 `gnome-remote-desktop` 按上游默认
+  `-Dvnc=false` 构建，`--vnc-port` 选项虽然在，但 D-Bus 上没有 VncServer，
+  headless VNC 用不了。镜像构建时用上游 51.1 只编 VNC 后端（RDP 继续用
+  发行版包），并修掉两处 `fd 0` 初始化缺陷；细节见
+  `deployment/common/desktop-rdp/grd-vnc/README.md`。
+- **日志**：`vnc-grd.log`、`vnc-credentials.log`、`novnc-websockify.log`
+  都在 `/deployment/accounts/sam/.local/state/rdp/`。
 
 运行期需要四项容器权限，缺一不可：
 
@@ -512,7 +548,8 @@ xfreerdp3 /v:<host>:3389 /u:sam /p:'你的密码' /cert:ignore /sec:nla
   headless 远端显示器只有客户端请求的那一个模式。
 - **字号**：分辨率不动、只把字放大用 `-e TEXT_SCALING_FACTOR=1.25`（1.0/1.25/1.5），
   影响 GTK 应用和终端；不设置时保留 `sam` 自己 dconf 里的值。
-- **端口**：`-e RDP_PORT=3389`（默认）可改；对外暴露时映射同一端口。
+- **端口/模式**：`-e RDP_PORT=3389`（默认）可改；对外暴露时映射同一端口。
+  `-e DESKTOP_MODE=vnc` 切到 VNC + noVNC（见上一节），默认 `rdp`。
 - **日志**：会话相关日志都在容器内 `/deployment/accounts/sam/.local/state/rdp/rdp-*.log`
   （sam-home 卷持久化）。
 - **fusermount3**：镜像把 `/usr/bin/fusermount3` 挪到 `/usr/local/libexec` 再软链回来。

@@ -1,0 +1,24 @@
+--- a/src/grd-egl-thread.c
++++ b/src/grd-egl-thread.c
+@@ -774,6 +774,9 @@
+     g_hash_table_new_full (NULL, NULL,
+                            NULL, (GDestroyNotify) g_array_unref);
+   egl_thread->drm_render_node_fd = -1;
++  /* impl 里的同名 fd 由 g_new0 清零为 0；EGL 初始化失败时 g_clear_fd
++   * 会 close(0)，把 stdin（或之后复用 0 号的监听 socket）关掉。*/
++  egl_thread->impl.drm_render_node_fd = -1;
+ 
+   g_mutex_init (&egl_thread->mutex);
+   g_cond_init (&egl_thread->cond);
+--- a/src/grd-vnc-pipewire-stream.c
++++ b/src/grd-vnc-pipewire-stream.c
+@@ -167,6 +167,9 @@
+   GrdVncPwBuffer *vnc_pw_buffer;
+ 
+   vnc_pw_buffer = g_new0 (GrdVncPwBuffer, 1);
++  /* 默认 0 不是合法 fd；g_clear_fd 只跳过 -1，会在 buffer 释放时 close(0)。*/
++  vnc_pw_buffer->acquire_syncobj_fd = -1;
++  vnc_pw_buffer->release_syncobj_fd = -1;
+   vnc_pw_buffer->pw_stream = pw_stream;
+   vnc_pw_buffer->pw_buffer = pw_buffer;
+   g_mutex_init (&vnc_pw_buffer->buffer_mutex);

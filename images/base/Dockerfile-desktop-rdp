@@ -1,10 +1,60 @@
 ARG REGISTRY=registry.cn-hangzhou.aliyuncs.com
 ARG NAMESPACE=sarmn
 # 见 Dockerfile 中同名参数的说明。desktop-rdp 变体只支持 resolute（Ubuntu 26.04）：
-# GNOME 50 只有 Wayland 会话，远程桌面走 gnome-remote-desktop 的 headless RDP。
-# noble（GNOME 46）对应的是 -desktop-gnome 变体（TigerVNC）。
+# GNOME 50 只有 Wayland 会话，远程桌面走 gnome-remote-desktop 的 headless 后端。
+# 默认 DESKTOP_MODE=rdp（系统包的 RDP 后端）；DESKTOP_MODE=vnc 时用下面自编译的
+# VNC 后端 + websockify/noVNC。noble（GNOME 46）对应的是 -desktop-gnome 变体。
 ARG OS_TAG=resolute
 ARG BASE_IMAGE=${REGISTRY}/${NAMESPACE}/base:${OS_TAG}
+# VNC 后端版本：Ubuntu 的 gnome-remote-desktop 按上游默认 -Dvnc=false 构建，
+# headless VNC 用不了；这里用上游 51.1 只编 VNC 后端。原因、补丁与兼容性说明
+# 见 deployment/common/desktop-rdp/grd-vnc/README.md。
+ARG GRD_VERSION=51.1
+ARG GRD_MAJOR=51
+ARG GRD_SHA256=3f1444948184590e9777e5e32da8597fed7a08501f63015587b4dba1e523fbd5
+
+# 单独阶段编译，构建工具链与源码都不会留在最终镜像里。
+FROM ${REGISTRY}/${NAMESPACE}/base:${OS_TAG} AS grd-vnc
+ARG GRD_VERSION
+ARG GRD_MAJOR
+ARG GRD_SHA256
+RUN set -eux; \
+    apt-get update; \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        build-essential meson ninja-build pkg-config ca-certificates curl xz-utils patch gettext \
+        libglib2.0-dev libsecret-1-dev libkrb5-dev libpipewire-0.3-dev \
+        libxkbcommon-dev libtss2-dev libvncserver-dev libdbus-1-dev \
+        libcairo2-dev libdrm-dev libepoxy-dev libei-dev libnotify-dev; \
+    rm -rf /var/lib/apt/lists/*
+
+COPY ./deployment/common/desktop-rdp/grd-vnc/fd-init.patch /tmp/grd/fd-init.patch
+
+RUN set -eux; \
+    mkdir -p /tmp/grd/out; \
+    cd /tmp/grd; \
+    downloaded=0; \
+    for base in \
+        "https://download.gnome.org/sources" \
+        "https://ftp.gnome.org/pub/GNOME/sources"; do \
+      if curl -fsSL --retry 3 --retry-all-errors --max-time 600 -o src.tar.xz \
+          "${base}/gnome-remote-desktop/${GRD_MAJOR}/gnome-remote-desktop-${GRD_VERSION}.tar.xz"; then \
+        downloaded=1; \
+        break; \
+      fi; \
+    done; \
+    test "${downloaded}" = 1; \
+    echo "${GRD_SHA256}  src.tar.xz" | sha256sum -c -; \
+    tar -xJf src.tar.xz; \
+    cd "gnome-remote-desktop-${GRD_VERSION}"; \
+    patch -p1 < /tmp/grd/fd-init.patch; \
+    meson setup /tmp/grd/build . \
+        -Drdp=false -Dvnc=true -Dsystemd=false -Dtests=false -Dman=false; \
+    ninja -C /tmp/grd/build; \
+    DESTDIR=/tmp/grd/dest ninja -C /tmp/grd/build install; \
+    install -Dm0755 /tmp/grd/dest/usr/local/libexec/gnome-remote-desktop-daemon \
+        /tmp/grd/out/gnome-remote-desktop-daemon; \
+    install -Dm0755 /tmp/grd/dest/usr/local/bin/grdctl /tmp/grd/out/grdctl
+
 FROM ${BASE_IMAGE}
 
 LABEL authors="sarmn"
@@ -17,14 +67,24 @@ ENV PATH=/deployment/bin:$PATH \
 COPY ./images/common.sh /deployment/scripts/common.sh
 COPY ./images/base/install_desktop.sh /tmp/install_desktop.sh
 COPY ./images/base/install_desktop_rdp.sh /tmp/install_desktop_rdp.sh
-# 构建期断言：桌面包、RDP 服务端、s6 服务必须真的装上。install_desktop_rdp.sh
-# 已让 apt 失败向上传递，这里再兜一层——任何原因导致组件缺失都让构建失败，
-# 而不是推出一份"有系统、没有远程桌面"的镜像。
+
+# VNC 模式的守护进程与同版本 grdctl。路径刻意放在 /deployment/libexec 下：
+# 系统的 /usr/bin/grdctl 才带 RDP 凭据管理，不能被同名文件遮蔽。
+COPY --from=grd-vnc /tmp/grd/out/gnome-remote-desktop-daemon /deployment/libexec/grd-vnc/gnome-remote-desktop-daemon
+COPY --from=grd-vnc /tmp/grd/out/grdctl /deployment/libexec/grd-vnc/grdctl
+
+# 构建期断言：桌面包、RDP/VNC 服务端、noVNC、s6 服务必须真的装上。
+# install_desktop_rdp.sh 已让 apt 失败向上传递，这里再兜一层——任何原因导致
+# 组件缺失都让构建失败，而不是推出一份"有系统、没有远程桌面"的镜像。
 RUN set -eux; \
     /bin/bash /tmp/install_desktop_rdp.sh; \
     command -v gnome-shell; \
     test -x /usr/libexec/gnome-remote-desktop-daemon; \
     command -v grdctl; \
+    test -x /deployment/libexec/grd-vnc/gnome-remote-desktop-daemon; \
+    test -x /deployment/libexec/grd-vnc/grdctl; \
+    command -v websockify; \
+    test -f /usr/share/novnc/vnc.html; \
     command -v pipewire; \
     command -v rdp-primary-monitor; \
     command -v ibus-daemon; \
@@ -33,6 +93,6 @@ RUN set -eux; \
     test -x /etc/s6-overlay/s6-rc.d/rdp/run; \
     echo 'source /deployment/scripts/common.sh' >> /etc/bash.bashrc
 
-EXPOSE 3389
+EXPOSE 3389 5900 6080
 
 ENTRYPOINT ["/init"]

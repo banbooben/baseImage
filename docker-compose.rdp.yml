@@ -5,10 +5,12 @@
 #   sudo docker compose -f docker-compose.rdp.yml logs -f
 #   sudo docker compose -f docker-compose.rdp.yml down     # 加 -v 连数据卷一起删
 #
-# 访问：
+# 访问（两种方式同一个容器、同一时间只跑一种，由 DESKTOP_MODE 选择）：
 #   RDP          <host>:3389   用户名 sam，密码见 RDP_PASSWORD
 #                Windows 用 mstsc；FreeRDP：
 #                xfreerdp3 /v:<host>:3389 /u:sam /p:'密码' /cert:ignore /sec:nla
+#   noVNC        http://<host>:6080/vnc.html   密码为 RDP_PASSWORD 的前 8 位
+#                （DESKTOP_MODE=vnc 时生效；RFB 的 VNC 认证只用前 8 个字符）
 #   code-server  http://127.0.0.1:8080   密码为 CODE_SERVER_HASH 对应的明文（按需放开端口）
 #   SSH          ssh -p 2222 sam@127.0.0.1（按需放开端口）
 #
@@ -45,7 +47,11 @@ services:
       - seccomp=unconfined
 
     ports:
-      - "${BIND_ADDR:-127.0.0.1}:3389:3389"   # RDP
+      - "${BIND_ADDR:-127.0.0.1}:3389:3389"   # RDP（DESKTOP_MODE=rdp）
+      - "${BIND_ADDR:-127.0.0.1}:6080:6080"   # noVNC（DESKTOP_MODE=vnc）
+      # noVNC 是明文 HTTP/WebSocket，默认只绑 127.0.0.1；给内网使用时把
+      # BIND_ADDR 改成 0.0.0.0，并在前面加 HTTPS 反向代理。
+      # - "${BIND_ADDR:-127.0.0.1}:5900:5900" # 原始 VNC（调试用，不加密）
       # - "${BIND_ADDR:-127.0.0.1}:8080:8080" # code-server（需要时放开）
       # - "${BIND_ADDR:-127.0.0.1}:2222:22"   # SSH（需要时放开）
 
@@ -55,6 +61,11 @@ services:
       PUID: "${PUID:-1000}"
       PGID: "${PGID:-1000}"
       RESOLUTION: "${RESOLUTION:-1920x1080}"
+      # rdp（默认）或 vnc。vnc 只启动 VNC 后端 + websockify/noVNC，
+      # 与 RDP 共用同一个 GNOME 会话，切换后重建容器即可。
+      DESKTOP_MODE: "${DESKTOP_MODE:-rdp}"
+      VNC_PORT: "${VNC_PORT:-5900}"
+      NOVNC_PORT: "${NOVNC_PORT:-6080}"
       # 可选：字号缩放（1.0/1.25/1.5）。分辨率由客户端决定，觉得字小调这个。
       # TEXT_SCALING_FACTOR: "1.25"
       # 留空则使用镜像内置默认值（session.sh 里 ${RDP_PASSWORD:-Sam.5H8g}）。

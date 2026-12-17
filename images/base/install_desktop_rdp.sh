@@ -3,8 +3,10 @@ source /deployment/scripts/common.sh
 # 复用 install_desktop.sh 里与桌面环境无关的公共函数：
 #   setEnv / initSystemBus
 # VNC 那套（installVncRuntime / initVncConfig / initDesktopConfig）本变体不用：
-# resolute（26.04）的 GNOME 50 只有 Wayland 会话，远程桌面改由
-# gnome-remote-desktop 的 headless RDP 提供，不再需要 Xvnc / noVNC。
+# resolute（26.04）的 GNOME 50 只有 Wayland 会话，远程桌面由
+# gnome-remote-desktop 的 headless 后端提供：默认 RDP；DESKTOP_MODE=vnc 时
+# 用同一个 GNOME 会话走 VNC（自编译的 VNC 后端 + websockify/noVNC），
+# 两种方式同时只运行一种。
 # install_desktop.sh 末尾的 autoExecuteFunc 有 BASH_SOURCE 守卫，source 时不会执行。
 source /tmp/install_desktop.sh
 
@@ -38,12 +40,17 @@ installRdpDesktop() {
   #                         dbus-run-session，没有 systemd user bus，启动会报
   #                         "failed to connect to user scope bus"。gnome-terminal
   #                         只依赖 D-Bus session，可直接用。
+  #   websockify/noVNC     DESKTOP_MODE=vnc 的浏览器入口（websockify 代理
+  #                        RFB 到 WebSocket，/usr/share/novnc 是静态页面）
+  #   libvncserver1       /deployment/libexec/grd-vnc 下自编译 VNC 后端的
+  #                       运行时依赖（后端源码与构建见 base Dockerfile）
   pkg_install \
       gnome-remote-desktop fuse3 \
       pipewire wireplumber \
       openssl python3-gi \
       ibus ibus-libpinyin \
       gnome-terminal \
+      libvncserver1 libvncclient1 websockify novnc \
       fonts-ubuntu fonts-wqy-zenhei fonts-wqy-microhei || return 1
   # GNOME 默认把等宽字体名设成 "Ubuntu Sans Mono 11"；resolute 的
   # ubuntu-desktop-minimal 不再带 fonts-ubuntu，fontconfig 会退到
@@ -232,6 +239,18 @@ GRD_DIR="${HOME_DIR}/.local/share/gnome-remote-desktop"
 LOG_DIR="${HOME_DIR}/.local/state/rdp"
 RESOLUTION="${RESOLUTION:-1920x1080}"
 RDP_PORT="${RDP_PORT:-3389}"
+# 远程桌面模式：rdp（默认）或 vnc。vnc 模式在同一个 GNOME 会话上再起
+# websockify + noVNC，浏览器访问 http://<host>:${NOVNC_PORT}/vnc.html。
+DESKTOP_MODE="${DESKTOP_MODE:-rdp}"
+VNC_PORT="${VNC_PORT:-5900}"
+NOVNC_PORT="${NOVNC_PORT:-6080}"
+# 旧版本的 base 镜像没有自编译的 VNC 后端；显式要了 vnc 也不要让会话卡死，
+# 退回 RDP 并在日志里说明。
+if [ "$DESKTOP_MODE" = "vnc" ] &&
+   [ ! -x /deployment/libexec/grd-vnc/gnome-remote-desktop-daemon ]; then
+  echo "[vnc] 镜像未包含 VNC 后端，回退到 rdp 模式" >&2
+  DESKTOP_MODE=rdp
+fi
 # 默认密码：不设 RDP_PASSWORD 时使用，保证镜像开箱可用。
 # 这是写在镜像里的公开默认值，生产环境务必用 -e RDP_PASSWORD=... 覆盖。
 RDP_PASSWORD="${RDP_PASSWORD:-Sam.5H8g}"
@@ -271,11 +290,27 @@ done
 
 # headless 模式的开关不能走 `grdctl --headless rdp enable`：它通过 systemd 单位
 # 启停服务，s6 基座没有 systemd（会报 Name "org.freedesktop.systemd1" does not
-# exist）。直接写等价的 GSettings 开关。证书/私钥的键在非 headless 的 rdp 域下。
-gsettings set org.gnome.desktop.remote-desktop.rdp.headless enable true
-gsettings set org.gnome.desktop.remote-desktop.rdp.headless port "$RDP_PORT"
-gsettings set org.gnome.desktop.remote-desktop.rdp tls-cert "${GRD_DIR}/rdp-tls.crt"
-gsettings set org.gnome.desktop.remote-desktop.rdp tls-key "${GRD_DIR}/rdp-tls.key"
+# exist）。直接写等价的 GSettings 开关。
+# 两种模式互斥：RDP 用系统 gnome-remote-desktop（GNOME 50 原生 RDP），
+# VNC 用 /deployment/libexec/grd-vnc 下自编译的 VNC 后端。
+if [ "$DESKTOP_MODE" = "vnc" ]; then
+  gsettings set org.gnome.desktop.remote-desktop.rdp.headless enable false
+  gsettings set org.gnome.desktop.remote-desktop.vnc.headless enable true
+  gsettings set org.gnome.desktop.remote-desktop.vnc.headless port "$VNC_PORT"
+
+  # VNC 认证沿用 RDP_PASSWORD。注意 RFB 的 VNC 认证用 DES，只使用密码的
+  # 前 8 个字符；超过 8 位的部分不参与校验（noVNC 输入前 8 位即可）。
+  /deployment/libexec/grd-vnc/grdctl --headless vnc set-password "$RDP_PASSWORD" \
+      >"${LOG_DIR}/vnc-credentials.log" 2>&1 \
+    || echo "[vnc] 设置 VNC 密码失败，见 ${LOG_DIR}/vnc-credentials.log" >&2
+else
+  gsettings set org.gnome.desktop.remote-desktop.vnc.headless enable false
+  gsettings set org.gnome.desktop.remote-desktop.rdp.headless enable true
+  gsettings set org.gnome.desktop.remote-desktop.rdp.headless port "$RDP_PORT"
+  # 证书/私钥的键在非 headless 的 rdp 域下。
+  gsettings set org.gnome.desktop.remote-desktop.rdp tls-cert "${GRD_DIR}/rdp-tls.crt"
+  gsettings set org.gnome.desktop.remote-desktop.rdp tls-key "${GRD_DIR}/rdp-tls.key"
+fi
 
 # 中文输入法：Wayland 会话用 GNOME 内建的 ibus（Super+Space 切换）
 gsettings set org.gnome.desktop.input-sources sources \
@@ -291,12 +326,28 @@ fi
 
 # RDP 登录凭据：写 ~/.local/share/gnome-remote-desktop/credentials.ini。
 # 没有 TPM，GRD 回落到 GKeyFile（文件权限 600）。
-grdctl --headless rdp set-credentials sam "$RDP_PASSWORD" \
-    >"${LOG_DIR}/rdp-credentials.log" 2>&1 \
-  || echo "[rdp] 设置 RDP 凭据失败，见 ${LOG_DIR}/rdp-credentials.log" >&2
+if [ "$DESKTOP_MODE" != "vnc" ]; then
+  grdctl --headless rdp set-credentials sam "$RDP_PASSWORD" \
+      >"${LOG_DIR}/rdp-credentials.log" 2>&1 \
+    || echo "[rdp] 设置 RDP 凭据失败，见 ${LOG_DIR}/rdp-credentials.log" >&2
+fi
 
-# 把 GRD 的虚拟显示器切成主显示器（否则客户端只看到壁纸）
+# 把 GRD 的虚拟显示器切成主显示器（否则客户端只看到壁纸）；RDP 和 VNC
+# 的会话都会创建一个 "Virtual remote monitor"，这个守护脚本对两种模式都适用。
 rdp-primary-monitor >"${LOG_DIR}/rdp-watch.log" 2>&1 &
+
+if [ "$DESKTOP_MODE" = "vnc" ]; then
+  # noVNC 静态页面 + WebSocket 代理：浏览器的 ws 连接转到本地 VNC 端口。
+  # 只监听在容器内，由 compose 决定是否把 6080 暴露到宿主机。
+  websockify --web /usr/share/novnc "$NOVNC_PORT" "127.0.0.1:${VNC_PORT}" \
+      >"${LOG_DIR}/novnc-websockify.log" 2>&1 &
+  # 自编译的 VNC 后端（上游 51.1，仅 VNC），见 grd-vnc/README.md。
+  # stdin 显式接到 /dev/null：守护进程内部会关掉一些 fd，避免 0 号被监听
+  # socket 复用（补丁已修，但保持这个习惯）。
+  exec /deployment/libexec/grd-vnc/gnome-remote-desktop-daemon \
+      --headless --vnc-port "$VNC_PORT" </dev/null \
+      >"${LOG_DIR}/vnc-grd.log" 2>&1
+fi
 
 exec /usr/libexec/gnome-remote-desktop-daemon --headless --rdp-port "$RDP_PORT" \
     >"${LOG_DIR}/rdp-grd.log" 2>&1
@@ -306,7 +357,7 @@ EOF
 #!/bin/bash
 # 会话进程被 s6 停止时清掉残留的子进程（pipewire / shell / 守护脚本）
 for pat in "gnome-remote-desktop-daemon" "gnome-shell --headless" \
-           "rdp-primary-monitor" "wireplumber" "pipewire"; do
+           "rdp-primary-monitor" "websockify" "wireplumber" "pipewire"; do
   pgrep -f "$pat" | xargs -r kill -9 2>/dev/null || true
 done
 EOF
