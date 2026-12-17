@@ -44,7 +44,12 @@ installRdpDesktop() {
       openssl python3-gi \
       ibus ibus-libpinyin \
       gnome-terminal \
-      fonts-wqy-zenhei fonts-wqy-microhei || return 1
+      fonts-ubuntu fonts-wqy-zenhei fonts-wqy-microhei || return 1
+  # GNOME 默认把等宽字体名设成 "Ubuntu Sans Mono 11"；resolute 的
+  # ubuntu-desktop-minimal 不再带 fonts-ubuntu，fontconfig 会退到
+  # Noto Sans CJK SC（比例字体），终端里每个字符都被撑成全角，看起来又宽又丑。
+  # 装上 fonts-ubuntu 并刷新缓存，默认字体名才能解析到真正的等宽字体。
+  fc-cache -f >/dev/null 2>&1 || true
 
   relocateFusermount3
 }

@@ -25,6 +25,15 @@ RUN cd /tmp/pydeps \
         --no-cache \
         -r /tmp/pydeps/requirements.txt
 
+# 剪贴板修复垫片：在独立阶段编译，gcc 不会进最终镜像
+FROM ${REGISTRY}/${NAMESPACE}/base:${OS_TAG}-desktop-rdp AS clipboard-utf8
+RUN set -eux; \
+    apt-get update; \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends gcc libc6-dev; \
+    rm -rf /var/lib/apt/lists/*
+COPY ./deployment/common/desktop-rdp/clipboard-utf8/clipboard-utf8.c /tmp/clipboard-utf8.c
+RUN gcc -shared -fPIC -O2 -Wall -o /clipboard-utf8.so /tmp/clipboard-utf8.c -ldl
+
 FROM ${REGISTRY}/${NAMESPACE}/base:${OS_TAG}-desktop-rdp
 
 LABEL authors="****"
@@ -75,8 +84,9 @@ RUN set -eux; \
     ln -sfn /deployment/software/python/bin/python${PYTHON_SERIES} /deployment/bin/python3; \
     ln -sfn /deployment/software/python/bin/pip${PYTHON_SERIES} /deployment/bin/pip3; \
     apt-get update; \
-    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends gnome-terminal; \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends gnome-terminal fonts-ubuntu; \
     DEBIAN_FRONTEND=noninteractive apt-get remove -y ptyxis || true; \
+    fc-cache -f >/dev/null 2>&1 || true; \
     rm -rf /var/lib/apt/lists/*; \
     chmod 0755 /etc/cont-init.d/05-dbus-system /etc/cont-init.d/07-rdp-home; \
     ldconfig
@@ -132,6 +142,14 @@ COPY ./deployment/common/desktop-rdp/python-extension-pack/wps-rdp.sh /deploymen
 RUN set -eux; \
     chmod 0755 /deployment/software/wps/wps-rdp.sh; \
     ln -sfn /deployment/software/wps/wps-rdp.sh /deployment/bin/wps
+
+# GRD 50.2 的 headless 剪贴板按 text/plain 读取，winpr 会把中文转成字面量
+# \uXXXX。垫片把这类读取重定向到 text/plain;charset=utf-8；只对 rdp 会话生效。
+COPY --from=clipboard-utf8 /clipboard-utf8.so /deployment/lib/clipboard-utf8.so
+RUN set -eux; \
+    grep -q 'clipboard-utf8.so' /etc/s6-overlay/s6-rc.d/rdp/start.sh || \
+      sed -i '1a export LD_PRELOAD=/deployment/lib/clipboard-utf8.so' /etc/s6-overlay/s6-rc.d/rdp/start.sh; \
+    grep -q 'LD_PRELOAD=/deployment/lib/clipboard-utf8.so' /etc/s6-overlay/s6-rc.d/rdp/start.sh
 
 ENV CHROME_HOME=/deployment/software/chrome \
     CHROME_DATA=/deployment/software/chrome/data \
