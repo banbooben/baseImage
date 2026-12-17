@@ -2,6 +2,8 @@
 
 # Deployment runtime files
 deployment/.env
+# docker compose 的运行时密码文件（docker-compose.rdp.yml 等）
+.env
 deployment/workspace/
 deployment/clash-config/
 deployment/apifox-data/

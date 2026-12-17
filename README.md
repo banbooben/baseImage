@@ -394,7 +394,7 @@ GitHub Secrets 与 GitLab CI/CD Variables **同名**：
 |---|---|---|
 | `SAM_PASSWORD` | 设置业务用户 `sam` 的密码；同时开启 SSH 密码登录，并把 `sam` 的 sudo 切回**需要密码** | 账户锁定，仅密钥登录，免密 sudo |
 | `VNC_PASSWORD` | 桌面镜像启动时生成 `~/.vnc/passwd`（TigerVNC 只取前 8 个字符） | 使用默认密码 `Sam.5H8g` |
-| `RDP_PASSWORD` | `-desktop-rdp` 变体的 RDP 登录密码（用户名固定 `sam`） | 使用默认密码 `Sam.5H8g` |
+| `RDP_PASSWORD` | `-desktop-rdp` 变体的 RDP 登录密码（用户名固定 `sam`） | 镜像内默认 `Sam.5H8g`（公开值）；`docker-compose.rdp.yml` 留空即使用该默认值 |
 | `REDIS_PASSWORD` | Redis 启动时生成追加 `requirepass` 的运行期配置（覆盖 conf 里的同名指令） | 无 `requirepass` |
 
 ```bash
@@ -424,7 +424,10 @@ docker run -d \
   chmod 600 /deployment/accounts/sam/.vnc/passwd
   ```
 - **code-server**：运行期通过环境变量 `PASSWORD`（或 `HASHED_PASSWORD`）提供；
-  未提供时 code-server 拒绝启动，不会生成默认密码。
+  未提供时 code-server 拒绝启动，不会生成默认密码。生产环境建议只用
+  `HASHED_PASSWORD`（argon2）：明文不落盘、`docker inspect` 也看不到。
+  `docker-compose.rdp.yml` 已改成只接受哈希，生成命令见
+  `deployment/.env.example`（哈希里的 `$` 在 .env 中写成 `$$`）。
 - **noVNC 键盘**：浏览器所在宿主机若开着中文输入法（IBus/fcitx），按键会先被本机
   输入法截走，noVNC 收不到，表现为“粘贴正常、键盘没反应”。先把本机输入法切到英文
   （GNOME: `Super+Space`）再输入；中文在远程桌面里按 `Ctrl+Space` 调出镜像自带的
