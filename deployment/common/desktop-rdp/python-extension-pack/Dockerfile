@@ -143,13 +143,18 @@ RUN set -eux; \
     chmod 0755 /deployment/software/wps/wps-rdp.sh; \
     ln -sfn /deployment/software/wps/wps-rdp.sh /deployment/bin/wps
 
-# GRD 50.2 的 headless 剪贴板按 text/plain 读取，winpr 会把中文转成字面量
-# \uXXXX。垫片把这类读取重定向到 text/plain;charset=utf-8；只对 rdp 会话生效。
+# GRD 的 headless RDP 剪贴板按 text/plain 读取，winpr 会把中文转成字面量
+# \uXXXX。垫片把这类读取重定向到 text/plain;charset=utf-8，只对 RDP 守护进程
+# 生效：全局 export 会让 glycin 的 bwrap 沙箱（最小根目录，看不到 /deployment）
+# 在 exec 时打印 ld.so 警告；VNC 后端不带 winpr，不需要这个垫片。
 COPY --from=clipboard-utf8 /clipboard-utf8.so /deployment/lib/clipboard-utf8.so
 RUN set -eux; \
-    grep -q 'clipboard-utf8.so' /etc/s6-overlay/s6-rc.d/rdp/start.sh || \
-      sed -i '1a export LD_PRELOAD=/deployment/lib/clipboard-utf8.so' /etc/s6-overlay/s6-rc.d/rdp/start.sh; \
-    grep -q 'LD_PRELOAD=/deployment/lib/clipboard-utf8.so' /etc/s6-overlay/s6-rc.d/rdp/start.sh
+    sed -i '/LD_PRELOAD=.*clipboard-utf8\.so/d' /etc/s6-overlay/s6-rc.d/rdp/start.sh; \
+    sed -i 's#^exec /usr/libexec/gnome-remote-desktop-daemon --headless --rdp-port#exec env LD_PRELOAD=/deployment/lib/clipboard-utf8.so /usr/libexec/gnome-remote-desktop-daemon --headless --rdp-port#' \
+        /etc/s6-overlay/s6-rc.d/rdp/session.sh; \
+    grep -q '^exec env LD_PRELOAD=/deployment/lib/clipboard-utf8.so /usr/libexec/gnome-remote-desktop-daemon' \
+        /etc/s6-overlay/s6-rc.d/rdp/session.sh; \
+    ! grep -q 'clipboard-utf8.so' /etc/s6-overlay/s6-rc.d/rdp/start.sh
 
 ENV CHROME_HOME=/deployment/software/chrome \
     CHROME_DATA=/deployment/software/chrome/data \
